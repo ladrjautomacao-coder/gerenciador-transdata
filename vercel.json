@@ -1,6 +1,8 @@
 {
   "redirects": [
+    { "source": "/", "has": [{ "type": "host", "value": "www.tdnegocios.com" }], "destination": "https://tdnegocios.com/", "permanent": true },
     { "source": "/:caminho*", "has": [{ "type": "host", "value": "www.tdnegocios.com" }], "destination": "https://tdnegocios.com/:caminho*", "permanent": true },
+    { "source": "/", "has": [{ "type": "host", "value": "gerenciador-transdata.vercel.app" }], "destination": "https://tdnegocios.com/", "permanent": false },
     { "source": "/:caminho*", "has": [{ "type": "host", "value": "gerenciador-transdata.vercel.app" }], "destination": "https://tdnegocios.com/:caminho*", "permanent": false },
     { "source": "/reset-password", "destination": "/", "permanent": false }
   ],
