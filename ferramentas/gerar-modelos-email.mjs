@@ -9,7 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const PORTAL = "https://gerenciador-transdata.vercel.app";
+const PORTAL = "https://tdnegocios.com";
 const LETRA = "'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 const I = "              "; // recuo do conteúdo dentro do cartão
 

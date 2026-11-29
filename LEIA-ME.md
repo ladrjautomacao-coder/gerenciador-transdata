@@ -1,6 +1,13 @@
 # Gerenciador Transdata (portal principal)
 
-Página estática na Vercel (projeto `gerenciador-transdata`, https://gerenciador-transdata.vercel.app). Cada push na `main` publica.
+Página estática na Vercel (projeto `gerenciador-transdata`, time `luiz-junior1`). Cada push na `main` publica.
+
+## Endereço (desde 29/11/2026)
+
+- Endereço do portal: **https://tdnegocios.com**. O domínio é da Hostinger, que só cuida do DNS. A hospedagem continua na Vercel.
+- DNS na Hostinger: `A @ 216.198.79.1`, `A @ 64.29.17.1` e `CNAME www 259dc1b50d175bda.vercel-dns-017.com`. São os valores que a Vercel pediu (`npx vercel domains verify tdnegocios.com --scope luiz-junior1`).
+- O `vercel.json` manda `www.tdnegocios.com` e o endereço antigo, https://gerenciador-transdata.vercel.app, para o mesmo caminho em https://tdnegocios.com. Assim os e-mails já enviados continuam valendo.
+- O login fica guardado por endereço no navegador. Na troca de endereço, todos entram de novo uma vez.
 
 ## Login único (desde 26/11/2026)
 

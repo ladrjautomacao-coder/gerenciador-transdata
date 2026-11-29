@@ -13,10 +13,12 @@ const SUPER_ADMINS = new Set([
   "882e1a2e-c711-4feb-948c-0e6a118801d5",
   "a86eb535-857c-4f8c-80ef-2c6ffce8e296",
 ]);
-const PORTAL = "https://gerenciador-transdata.vercel.app";
+const PORTAL = "https://tdnegocios.com";
+// O endereço antigo redireciona para o novo; fica aceito enquanto alguma aba aberta nele ainda chamar a função.
+const ORIGENS = new Set([PORTAL, "https://gerenciador-transdata.vercel.app"]);
 
 function cabecalhos(origem: string | null): Record<string, string> {
-  const permitida = origem && (origem === PORTAL || /^http:\/\/localhost:\d+$/.test(origem));
+  const permitida = origem && (ORIGENS.has(origem) || /^http:\/\/localhost:\d+$/.test(origem));
   return {
     "Access-Control-Allow-Origin": permitida ? origem! : PORTAL,
     "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
