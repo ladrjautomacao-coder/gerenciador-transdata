@@ -67,6 +67,25 @@ O rodapé "Conectado como … · Minha conta · Sair" abre um painel lateral.
 
 A pasta `supabase/` não é publicada na Vercel. A função é publicada no Supabase "Portal oficial - Transdata".
 
+## Configurações e ajustes do portal (`configuracoes/`, desde 30/11/2026)
+
+Central de permissões de todos os sistemas.
+
+- **Quem entra:** só o super admin do portal, que fica em `portal.super_admins` (hoje, só luiz.junior).
+- **Quadrante:** o sétimo da tela inicial (`soSuperAdmin: true` no `config.js`). Ele só aparece depois que o banco confirma `portal.eh_super_admin()`.
+- **Decisão do usuário:** a central ajusta os níveis que cada sistema já tem:
+  - CS Flow: `public.user_roles`;
+  - Transmobile: `transmobile.user_roles` e `user_module_access`, só para quem já tem cadastro lá;
+  - Roadmap: `roadmap.membros`.
+- **Banco:** schema `portal`, criado pela migração `supabase/migrations/20261130180000_portal_central.sql`, que o usuário rodou no SQL Editor.
+  - Tabelas: empresas, departamentos com o perfil padrão, pessoas (nome, empresa, departamento, cargo, suspensão, conta principal), super_admins e historico.
+  - As tabelas não têm políticas de acesso. Tudo passa pelas funções `carregar`, `listar_historico`, `salvar_pessoa` e `salvar_departamento`, que exigem super admin.
+  - O schema `portal` foi incluído em `pgrst.db_schemas`.
+- **Suspender e reativar:** função de borda `portal-admin` (`supabase/functions/portal-admin`, verify_jwt ligado). Ela bloqueia o login no Supabase (ban), que vale para todos os sistemas, e registra tudo no histórico.
+- **Perfis por departamento** (decisão de 30/11): todos leitores, só Projetos edita. Implantação fica com o papel próprio do CS Flow, e o Transmobile não muda. O perfil só preenche o painel da pessoa; nada muda até salvar.
+- **Teste local:** `node ferramentas/portal-local.mjs` e abrir http://localhost:4173/configuracoes/?demo. O `?demo` só funciona em localhost e usa dados fictícios.
+- **Fases seguintes:** a Fase 2 é editar o que cada papel do CS Flow libera. A Fase 3 é unir contas duplicadas e convidar já com empresa e departamento.
+
 ## Testar no computador
 
 1. Rode `npm run build` em cada sistema (`projetostransdata`, `Projeto Transmobile`, `RoadMap de Evolução`).

@@ -61,6 +61,17 @@ const PORTAL_CONFIG = {
       url: "/roadmap/",
       novaAba: true,
     },
+    {
+      nome: "Configurações e ajustes do portal",
+      descricao: "Permissões e pessoas de todos os sistemas",
+      icone: "engrenagem",
+      cena: "discos",
+      rotulo: "Administração",
+      // Central do portal (pasta configuracoes/): só aparece para o super admin (portal.super_admins).
+      url: "/configuracoes/",
+      novaAba: true,
+      soSuperAdmin: true,
+    },
   ],
 
   // Login único dos sistemas (banco Supabase "Portal oficial - Transdata"): CS Flow, Transmobile e Roadmap.

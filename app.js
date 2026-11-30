@@ -19,6 +19,12 @@ const ICONES = {
   rota:
     '<svg viewBox="0 0 24 24"><circle cx="6" cy="19" r="3"/>' +
     '<path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></svg>',
+  engrenagem:
+    '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1' +
+    'a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8' +
+    'l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8' +
+    'l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8' +
+    'l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
 };
 
 // Monta o portal a partir de PORTAL_CONFIG (config.js).
@@ -31,12 +37,15 @@ const ICONES = {
   document.getElementById("ano").textContent = new Date().getFullYear();
 
   const container = document.getElementById("quadrantes");
+  const soSuperAdmin = [];
 
   cfg.opcoes.forEach(function (opcao, i) {
     // Opção sem url ainda: cartão não clicável, com "Em breve" no rodapé
     const temLink = Boolean(opcao.url);
     const link = document.createElement(temLink ? "a" : "div");
     link.className = "quadrante quadrante-" + (i + 1) + (temLink ? "" : " quadrante-breve");
+    // Quadrante de administração: escondido até o banco confirmar que a pessoa é super admin
+    if (opcao.soSuperAdmin) { link.hidden = true; soSuperAdmin.push(link); }
     if (temLink) {
       link.href = opcao.url;
       if (opcao.novaAba) {
@@ -93,9 +102,32 @@ const ICONES = {
     container.appendChild(link);
   });
 
+  mostrarSoParaSuperAdmin(container, soSuperAdmin);
   montarInstitucional(cfg.institucional);
   configurarApp();
 })();
+
+// Quadrantes só do super admin do portal (portal.super_admins): aparecem depois do login, se o banco confirmar.
+function mostrarSoParaSuperAdmin(container, links) {
+  if (!links.length || !window.PortalAcesso || !window.PortalAcesso.sb) return;
+  const sb = window.PortalAcesso.sb;
+  let ultimo = null;
+  function aplicar(sim) {
+    links.forEach(function (l) { l.hidden = !sim; });
+    container.classList.toggle("com-admin", sim);
+  }
+  function conferir(sessao) {
+    const id = sessao && sessao.user ? sessao.user.id : null;
+    if (id === ultimo) return;
+    ultimo = id;
+    if (!id) { aplicar(false); return; }
+    sb.schema("portal").rpc("eh_super_admin").then(function (r) {
+      if (ultimo === id) aplicar(!r.error && r.data === true);
+    }, function () { aplicar(false); });
+  }
+  sb.auth.getSession().then(function (r) { conferir(r.data.session); });
+  sb.auth.onAuthStateChange(function (_evento, sessao) { conferir(sessao); });
+}
 
 // PWA: registra o service worker e oferece a instalação do app.
 function configurarApp() {

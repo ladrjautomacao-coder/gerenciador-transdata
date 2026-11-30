@@ -2,10 +2,11 @@
 // abrir rápido e funcionar mesmo sem internet. Sempre tenta a versão mais
 // nova na rede primeiro; só usa a cópia guardada se estiver offline.
 // Ao mudar a lista abaixo, aumente o número da versão.
-const CACHE = "portal-transdata-v6";
+const CACHE = "portal-transdata-v7";
 // Sistemas que abrem dentro deste endereço (CS Flow, Transmobile, Roadmap): cada um tem o seu
-// próprio service worker; este não guarda nem responde nada deles.
-const SISTEMAS = /^\/(transdata|transmobile|roadmap)(\/|$)/;
+// próprio service worker; este não guarda nem responde nada deles. A central de configurações
+// (/configuracoes/) também fica de fora: sempre direto da rede, nunca uma cópia antiga.
+const SISTEMAS = /^\/(transdata|transmobile|roadmap|configuracoes)(\/|$)/;
 const ARQUIVOS = [
   "/",
   "/style.css",

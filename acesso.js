@@ -101,10 +101,10 @@
 
   // ---------- Volta ao sistema que pediu o login ----------
   // Só caminhos dos sistemas deste endereço; nunca outro site.
-  const SISTEMAS = { transdata: "CS Flow", transmobile: "Transmobile", roadmap: "Roadmap de Evolução" };
+  const SISTEMAS = { transdata: "CS Flow", transmobile: "Transmobile", roadmap: "Roadmap de Evolução", configuracoes: "Configurações do portal" };
   const voltar = (function () {
     const v = new URLSearchParams(location.search).get("voltar") || "";
-    const m = /^\/(transdata|transmobile|roadmap)(\/|$)/.exec(v);
+    const m = /^\/(transdata|transmobile|roadmap|configuracoes)(\/|$)/.exec(v);
     return m ? { caminho: v, sistema: SISTEMAS[m[1]] } : null;
   })();
   let voltando = false;
