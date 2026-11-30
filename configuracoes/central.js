@@ -8,7 +8,8 @@
   "use strict";
 
   const DEMO = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has("demo");
-  const cfg = window.PORTAL_CONFIG && window.PORTAL_CONFIG.acesso;
+  // PORTAL_CONFIG vem do config.js como "const" global: existe para os scripts, mas não em window.PORTAL_CONFIG
+  const cfg = typeof PORTAL_CONFIG !== "undefined" ? PORTAL_CONFIG.acesso : null;
   const sb = !DEMO && cfg && window.supabase ? window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseChave) : null;
   const portal = sb ? sb.schema("portal") : null;
 
