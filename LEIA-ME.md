@@ -83,6 +83,8 @@ Central de permissões de todos os sistemas.
   - O schema `portal` foi incluído em `pgrst.db_schemas`.
 - **Suspender e reativar:** função de borda `portal-admin` (`supabase/functions/portal-admin`, verify_jwt ligado). Ela bloqueia o login no Supabase (ban), que vale para todos os sistemas, e registra tudo no histórico.
 - **Perfis por departamento** (decisão de 30/11): todos leitores, só Projetos edita. Implantação fica com o papel próprio do CS Flow, e o Transmobile não muda. O perfil só preenche o painel da pessoa; nada muda até salvar.
+  - São 12 departamentos. O "Transmobile" entrou depois, pela migração `20261130200000_portal_departamento_transmobile.sql`.
+  - Departamentos novos se criam na própria central ("+ Novo departamento").
 - **Teste local:** `node ferramentas/portal-local.mjs` e abrir http://localhost:4173/configuracoes/?demo. O `?demo` só funciona em localhost e usa dados fictícios.
 - **Fases seguintes:** a Fase 2 é editar o que cada papel do CS Flow libera. A Fase 3 é unir contas duplicadas e convidar já com empresa e departamento.
 
