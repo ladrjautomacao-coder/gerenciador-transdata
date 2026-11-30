@@ -132,6 +132,8 @@ tr.suspensa td { opacity: .62; }
 .sec-d p { margin: 0; color: var(--muted); font-size: 13px; }
 .linha-d { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 8px; align-items: center; font-size: 14px; }
 .linha-d > label, .linha-d > span { color: var(--muted); font-weight: 600; font-size: 13px; }
+.linha-d.linha-topo { align-items: start; }
+.linha-d.linha-topo > span { padding-top: 6px; }
 .drawer select, .drawer input[type="text"], .drawer textarea, .dep-form select, .dep-form input[type="text"] { width: 100%; min-width: 0; height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); }
 .drawer textarea { height: auto; min-height: 70px; padding: 8px 10px; resize: vertical; }
 .marcas { display: flex; flex-wrap: wrap; gap: 6px; }

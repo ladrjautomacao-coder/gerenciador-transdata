@@ -85,6 +85,11 @@ Central de permissões de todos os sistemas.
 - **Perfis por departamento** (decisão de 30/11): todos leitores, só Projetos edita. Implantação fica com o papel próprio do CS Flow, e o Transmobile não muda. O perfil só preenche o painel da pessoa; nada muda até salvar.
   - São 12 departamentos. O "Transmobile" entrou depois, pela migração `20261130200000_portal_departamento_transmobile.sql`.
   - Departamentos novos se criam na própria central ("+ Novo departamento").
+  - **Uma pessoa pode ter mais de um departamento** (desde 30/11, tabela `portal.pessoa_departamentos`, migração `20261130210000_portal_varios_departamentos.sql`).
+    - "Aplicar o perfil dos departamentos" junta os perfis.
+    - No CS Flow, a pessoa fica com todos os papéis dos departamentos.
+    - No Transmobile e no Roadmap, fica o nível mais alto entre eles.
+    - `portal.pessoas.departamento_id` continua só como o primeiro, para compatibilidade.
 - **Teste local:** `node ferramentas/portal-local.mjs` e abrir http://localhost:4173/configuracoes/?demo. O `?demo` só funciona em localhost e usa dados fictícios.
 - **Fases seguintes:** a Fase 2 é editar o que cada papel do CS Flow libera. A Fase 3 é unir contas duplicadas e convidar já com empresa e departamento.
 
