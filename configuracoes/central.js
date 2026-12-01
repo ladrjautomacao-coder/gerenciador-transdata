@@ -3,6 +3,7 @@
 //   portal.salvar_departamento(). Suspender e reativar pela função de borda portal-admin.
 // - A central ajusta os níveis que cada sistema já tem (decisão do usuário): CS Flow (public.user_roles),
 //   Transmobile (transmobile.user_roles e user_module_access) e Roadmap (roadmap.membros).
+// - Dá e tira o acesso aos três sistemas (chave "Com acesso" em cada um): cs_acesso, tm_acesso e rm "nenhum".
 // - Modo demonstração (só em localhost, com ?demo): dados fictícios, nada vai para o banco.
 (function () {
   "use strict";
@@ -79,6 +80,11 @@
   const nomesDeps = (p) => ordemDep(deps(p)).map((id) => departamento(id).nome);
   const NIVEL_TM = { user: 1, admin: 2 };
   const NIVEL_RM = { leitor: 1, editor: 2, admin: 3 };
+  // Acesso a cada sistema: CS Flow = cadastro "ativo"; Transmobile = cadastro lá; Roadmap = livre, menos quem a central bloqueou
+  const temCs = (p) => !!p.cs_cadastro && p.cs_situacao === "ativo";
+  const temRm = (p) => !!p.rm || !p.sem_roadmap;
+  const soTm = (p) => !!p.so_transmobile && !temCs(p);
+  const TODOS_TM = TM_MODULOS.map(([k]) => k);
   const parado = (p) => diasDesde(p.ultimo_acesso) > 90;
   const duplicada = (p) => !!p.conta_principal || pessoas().some((x) => x.conta_principal === p.id);
   const teste = (p) => !!(empresa(p.empresa) && empresa(p.empresa).teste);
@@ -123,18 +129,18 @@
   // ===== Níveis na tabela =====
   function nvPortal(p) { return p.super_admin ? '<span class="nv nv-adm">Super admin</span>' : '<span class="nv nv-ler">Usuário</span>'; }
   function nvCs(p) {
-    if (!p.cs_cadastro) return '<span class="nv nv-nao">Sem cadastro</span>';
+    if (!temCs(p)) return '<span class="nv nv-nao">Sem acesso</span>';
     if (!p.cs.length) return '<span class="nv nv-nao">Sem papel</span>';
     return p.cs.map((r) => `<span class="nv ${r === "super_admin" || r === "admin" ? "nv-adm" : r === "user" || r === "leitor" ? "nv-ler" : "nv-edit"}">${esc(ROTULO_CS[r] || r)}</span>`).join("");
   }
   function nvTm(p) {
-    if (!p.tm_cadastro) return '<span class="nv nv-nao">Sem cadastro</span>';
+    if (!p.tm_cadastro) return '<span class="nv nv-nao">Sem acesso</span>';
     const nivel = p.tm.includes("admin") ? "admin" : p.tm.includes("user") ? "user" : "";
     return (nivel ? `<span class="nv ${nivel === "admin" ? "nv-adm" : "nv-ler"}">${ROTULO_TM[nivel]}</span>` : '<span class="nv nv-nao">Sem nível</span>')
       + `<span class="na">${p.tm_modulos.length} de ${TM_MODULOS.length} módulos</span>`;
   }
   function nvRm(p) {
-    if (!p.rm) return '<span class="nv nv-nao">Ainda não entrou</span>';
+    if (!p.rm) return p.sem_roadmap ? '<span class="nv nv-nao">Sem acesso</span>' : '<span class="nv nv-livre">Ainda não entrou</span>';
     return `<span class="nv ${p.rm === "admin" ? "nv-adm" : p.rm === "editor" ? "nv-edit" : "nv-ler"}">${ROTULO_RM[p.rm]}</span>`;
   }
   function situacao(p) {
@@ -142,7 +148,7 @@
     if (duplicada(p)) return '<span class="sit sit-aviso">Conta duplicada</span>';
     if (nomeEhEmail(p)) return '<span class="sit sit-aviso">Nome é o e-mail</span>';
     if (teste(p)) return '<span class="sit sit-aviso">Conta de teste</span>';
-    if (p.so_transmobile) return '<span class="sit sit-aviso">Só Transmobile</span>';
+    if (soTm(p)) return '<span class="sit sit-aviso">Só Transmobile</span>';
     return '<span class="sit sit-ok">Ativa</span>';
   }
 
@@ -166,7 +172,7 @@
       ["semdep", ps.filter((p) => !deps(p).length).length, "Sem departamento", "Ligue cada pessoa a um ou mais departamentos: o perfil deles sugere o nível em cada sistema."],
       ["nomeemail", ps.filter(nomeEhEmail).length, "Nome é o e-mail", "O nome aparece assim nas listas de responsável de todos os sistemas."],
       ["duplicada", ps.filter(duplicada).length, "Contas duplicadas", "A mesma pessoa com mais de uma conta. A união das contas chega na Fase 3."],
-      ["sotm", ps.filter((p) => p.so_transmobile).length, "Só do Transmobile", "Contas que entram pelo login único, mas não têm cadastro no Projetos Transdata."],
+      ["sotm", ps.filter(soTm).length, "Só do Transmobile", "Contas criadas no Transmobile, sem acesso ao Projetos Transdata. Dá para liberar no painel da pessoa."],
       ["parado", ps.filter(parado).length, "Sem entrar há mais de 90 dias", "Contas que talvez possam ser suspensas."],
       ["suspensa", ps.filter((p) => p.suspensa_em).length, "Suspensas", "Não entram em nenhum sistema até alguém reativar."],
     ];
@@ -188,7 +194,7 @@
       case "semdep": return !deps(p).length;
       case "nomeemail": return nomeEhEmail(p);
       case "duplicada": return duplicada(p);
-      case "sotm": return !!p.so_transmobile;
+      case "sotm": return soTm(p);
       case "parado": return parado(p);
       case "suspensa": return !!p.suspensa_em;
       default: return true;
@@ -232,8 +238,22 @@
   function rascunhoDe(p) {
     return {
       nome: nomeEhEmail(p) ? "" : p.nome, empresa: p.empresa || "", departamentos: ordemDep(deps(p)), cargo: p.cargo || "",
-      cs: [...p.cs], tm: p.tm.includes("admin") ? "admin" : p.tm.includes("user") ? "user" : "", tm_modulos: [...p.tm_modulos], rm: p.rm || "",
+      cs_acesso: temCs(p), cs: [...p.cs],
+      tm_acesso: !!p.tm_cadastro, tm: p.tm.includes("admin") ? "admin" : p.tm.includes("user") ? "user" : "", tm_modulos: [...p.tm_modulos],
+      rm_acesso: temRm(p), rm: p.rm || "",
     };
+  }
+  // Ligar ou desligar a chave de acesso de um sistema no painel. Ao ligar, já sugere o nível de entrada.
+  function mudarAcesso(p, sis, ligado) {
+    const r = estado.rascunho, o = estado.original;
+    r[`${sis}_acesso`] = ligado;
+    if (!ligado) return;
+    if (sis === "cs" && !r.cs.length) r.cs = o.cs.length ? [...o.cs] : ["leitor"];
+    if (sis === "tm") {
+      if (!r.tm) r.tm = o.tm || "user";
+      if (!r.tm_modulos.length) r.tm_modulos = o.tm_modulos.length ? [...o.tm_modulos] : [...TODOS_TM];
+    }
+    if (sis === "rm" && !r.rm && p.sem_roadmap) r.rm = "editor";
   }
   function abrirPessoa(id) {
     const p = pessoas().find((x) => x.id === id);
@@ -252,12 +272,19 @@
     if (r.empresa !== o.empresa) d.empresa = r.empresa;
     if (!mesmaLista(r.departamentos, o.departamentos)) d.departamentos = r.departamentos;
     if (r.cargo.trim() !== o.cargo) d.cargo = r.cargo.trim();
-    if (p.cs_cadastro && !mesmaLista(r.cs, o.cs)) d.cs = r.cs;
-    if (p.tm_cadastro && r.tm && r.tm !== o.tm) d.tm = r.tm;
-    if (p.tm_cadastro && !mesmaLista(r.tm_modulos, o.tm_modulos)) d.tm_modulos = r.tm_modulos;
-    if (r.rm && r.rm !== o.rm) d.rm = r.rm;
+    if (r.cs_acesso !== o.cs_acesso) d.cs_acesso = r.cs_acesso;
+    if (r.cs_acesso && !mesmaLista(r.cs, o.cs)) d.cs = r.cs;
+    if (r.tm_acesso !== o.tm_acesso) d.tm_acesso = r.tm_acesso;
+    if (r.tm_acesso && r.tm && r.tm !== o.tm) d.tm = r.tm;
+    if (r.tm_acesso && !mesmaLista(r.tm_modulos, o.tm_modulos)) d.tm_modulos = r.tm_modulos;
+    if (!r.rm_acesso) { if (o.rm_acesso) d.rm = "nenhum"; }
+    else if (r.rm && r.rm !== o.rm) d.rm = r.rm;
     return d;
   }
+  // Conta o que a pessoa vê como alteração: dar o acesso já com o nível de entrada é uma só.
+  const totalMudancas = (d) => Object.keys(d).filter((k) =>
+    !((k === "cs" && "cs_acesso" in d) || ((k === "tm" || k === "tm_modulos") && "tm_acesso" in d))).length;
+  const textoSalvar = (n) => (n ? `Salvar ${n === 1 ? "a alteração" : `as ${n} alterações`}` : "Salvar alterações");
   // Com vários departamentos: no Projetos Transdata, todos os papéis deles (lá a pessoa pode ter vários);
   // no Transmobile e na Melhoria Contínua, o nível mais alto entre eles.
   function aplicarPerfil(p) {
@@ -269,9 +296,11 @@
     const tm = maior("transmobile", NIVEL_TM);
     const rm = maior("roadmap", NIVEL_RM);
     const feito = [];
-    if (papeis.size && p.cs_cadastro) { estado.rascunho.cs = ORDEM_CS.filter((k) => papeis.has(k)); feito.push(`Projetos Transdata: ${estado.rascunho.cs.map((k) => ROTULO_CS[k]).join(" + ")}`); }
-    if (tm && p.tm_cadastro) { estado.rascunho.tm = tm; feito.push(`Transmobile: ${ROTULO_TM[tm]}`); }
-    if (rm) { estado.rascunho.rm = rm; feito.push(`Melhoria Contínua: ${ROTULO_RM[rm]}`); }
+    const r = estado.rascunho;
+    // o perfil só preenche o nível dos sistemas em que a chave está ligada; não dá nem tira acesso
+    if (papeis.size && r.cs_acesso) { r.cs = ORDEM_CS.filter((k) => papeis.has(k)); feito.push(`Projetos Transdata: ${r.cs.map((k) => ROTULO_CS[k]).join(" + ")}`); }
+    if (tm && r.tm_acesso) { r.tm = tm; feito.push(`Transmobile: ${ROTULO_TM[tm]}`); }
+    if (rm && r.rm_acesso) { r.rm = rm; feito.push(`Melhoria Contínua: ${ROTULO_RM[rm]}`); }
     desenhar();
     const nomes = lista.map((d) => d.nome).join(" + ");
     aviso(feito.length ? `Perfil de ${nomes} no formulário (${feito.join("; ")}). Confira e salve.` : `O perfil de ${nomes} não muda nada nesta conta.`);
@@ -279,12 +308,28 @@
   function seletor(id, campo, opcoes, atual, extra) {
     return `<select id="${id}" data-campo="${campo}" ${extra || ""}>${opcoes.map(([v, r]) => `<option value="${esc(v)}" ${v === atual ? "selected" : ""}>${esc(r)}</option>`).join("")}</select>`;
   }
+  // "no Projetos Transdata", mas "na Melhoria Contínua"
+  const feminino = (sistema) => sistema === "Melhoria Contínua";
+  // Chave "Com acesso / Sem acesso" de cada sistema
+  function chave(sis, ligado, sistema) {
+    return `<label class="chave"><input type="checkbox" role="switch" data-acesso="${sis}" ${ligado ? "checked" : ""} aria-label="Acesso ${feminino(sistema) ? "à" : "ao"} ${sistema}"><span class="trilho" aria-hidden="true"></span><span class="txt">${ligado ? "Com acesso" : "Sem acesso"}</span></label>`;
+  }
+  // O que acontece ao salvar, quando a chave mudou
+  function avisoAcesso(p, sis, sistema, perde) {
+    const ligado = estado.rascunho[`${sis}_acesso`];
+    if (ligado === estado.original[`${sis}_acesso`]) return "";
+    const quem = esc(nomeEhEmail(p) ? p.email : p.nome.split(" ")[0]);
+    const em = feminino(sistema) ? "na" : "no";
+    return ligado
+      ? `<div class="aviso-d ok">Ao salvar, ${quem} passa a entrar ${em} ${sistema}.</div>`
+      : `<div class="aviso-d">Ao salvar, ${quem} deixa de entrar ${em} ${sistema}. ${perde}</div>`;
+  }
   function drawerPessoa(p) {
     const r = estado.rascunho;
     const principal = p.conta_principal && pessoas().find((x) => x.id === p.conta_principal);
     const extras = pessoas().filter((x) => x.conta_principal === p.id);
     const souEu = p.email === estado.email;
-    const n = Object.keys(mudancas(p)).length;
+    const n = totalMudancas(mudancas(p));
     return `<div class="veu" data-acao="fechar"></div>
     <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="t-drawer">
       <div class="drawer-topo"><span class="av" style="background:${cor(p.nome)}">${esc(iniciais(p.nome))}</span>
@@ -308,19 +353,23 @@
         <section class="sec-d"><h3>${ico("engrenagem")}Portal</h3>
           <p>${p.super_admin ? "Super admin: vê esta central e todos os quadrantes." : "Usuário: vê os quadrantes do portal e entra nos sistemas com o nível de cada um."}</p>
         </section>
-        <section class="sec-d"><h3>${ico("onibus")}Projetos Transdata <small>CS Flow · pode ter mais de um papel</small></h3>
-          ${p.cs_cadastro ? `<div class="marcas" role="group" aria-label="Papéis no Projetos Transdata">${ORDEM_CS.map((k) => `<label><input type="checkbox" data-cs="${k}" ${r.cs.includes(k) ? "checked" : ""}> ${ROTULO_CS[k]}</label>`).join("")}</div>
-            <p>O papel define módulos, ações e se a pessoa vê todos os projetos ou só os dela (veja Níveis de acesso).</p>`
-            : "<p>Esta conta não tem cadastro no Projetos Transdata (é só do Transmobile). Dar o primeiro acesso por aqui chega numa próxima fase.</p>"}
+        <section class="sec-d"><div class="sec-cab"><h3>${ico("onibus")}Projetos Transdata <small>CS Flow</small></h3>${chave("cs", r.cs_acesso, "Projetos Transdata")}</div>
+          ${avisoAcesso(p, "cs", "Projetos Transdata", "Os papéis lá são retirados, e o sistema mostra o aviso de acesso pendente.")}
+          ${r.cs_acesso ? `<div class="marcas" role="group" aria-label="Papéis no Projetos Transdata">${ORDEM_CS.map((k) => `<label><input type="checkbox" data-cs="${k}" ${r.cs.includes(k) ? "checked" : ""}> ${ROTULO_CS[k]}</label>`).join("")}</div>
+            <p>Pode ter mais de um papel. O papel define módulos, ações e se a pessoa vê todos os projetos ou só os dela (veja Níveis de acesso).${p.cs_cadastro ? "" : " A conta ganha o cadastro no Projetos Transdata, na empresa Transdata."}</p>`
+            : `<p>${p.cs_cadastro ? "Sem acesso: ao abrir o Projetos Transdata, a pessoa vê o aviso de acesso pendente." : "Sem acesso: esta conta ainda não tem cadastro no Projetos Transdata."} Ligue a chave para liberar.</p>`}
         </section>
-        <section class="sec-d"><h3>${ico("satelite")}Projetos Transmobile</h3>
-          ${p.tm_cadastro ? `<div class="linha-d"><label for="d-tm">Nível</label>${seletor("d-tm", "tm", [...(r.tm ? [] : [["", "Sem nível"]]), ["user", "Usuário"], ["admin", "Administrador"]], r.tm)}</div>
+        <section class="sec-d"><div class="sec-cab"><h3>${ico("satelite")}Projetos Transmobile</h3>${chave("tm", r.tm_acesso, "Projetos Transmobile")}</div>
+          ${avisoAcesso(p, "tm", "Projetos Transmobile", "O nível e os módulos liberados lá são apagados.")}
+          ${r.tm_acesso ? `<div class="linha-d"><label for="d-tm">Nível</label>${seletor("d-tm", "tm", [...(r.tm ? [] : [["", "Sem nível"]]), ["user", "Usuário"], ["admin", "Administrador"]], r.tm)}</div>
             <div class="marcas" role="group" aria-label="Módulos do Transmobile">${TM_MODULOS.map(([k, rot]) => `<label><input type="checkbox" data-tm-mod="${k}" ${r.tm_modulos.includes(k) ? "checked" : ""}> ${rot}</label>`).join("")}</div>`
-            : "<p>Sem cadastro no Projetos Transmobile. Dar ou tirar o acesso ao Transmobile chega numa próxima fase.</p>"}
+            : "<p>Sem acesso ao Projetos Transmobile. Ligue a chave para liberar: a pessoa entra como usuário, com os módulos que você marcar.</p>"}
         </section>
-        <section class="sec-d"><h3>${ico("rota")}Melhoria Contínua <small>Roadmap</small></h3>
-          <div class="linha-d"><label for="d-rm">Nível</label>${seletor("d-rm", "rm", [...(r.rm ? [] : [["", "Ainda não entrou"]]), ["leitor", "Leitura"], ["editor", "Editor"], ["admin", "Administrador"]], r.rm)}</div>
-          <p>O acesso é livre: quem entra pela primeira vez vira editor. Aqui você ajusta o nível.</p>
+        <section class="sec-d"><div class="sec-cab"><h3>${ico("rota")}Melhoria Contínua <small>Roadmap</small></h3>${chave("rm", r.rm_acesso, "Melhoria Contínua")}</div>
+          ${avisoAcesso(p, "rm", "Melhoria Contínua", "O acesso livre deixa de valer para esta conta.")}
+          ${r.rm_acesso ? `<div class="linha-d"><label for="d-rm">Nível</label>${seletor("d-rm", "rm", [...(r.rm ? [] : [["", "Ainda não entrou (vira editor ao entrar)"]]), ["leitor", "Leitura"], ["editor", "Editor"], ["admin", "Administrador"]], r.rm)}</div>
+            <p>O acesso é livre: quem entra pela primeira vez vira editor. Aqui você ajusta o nível ou tira o acesso.</p>`
+            : "<p>Sem acesso: o acesso livre não vale para esta conta. Ligue a chave para liberar de novo.</p>"}
         </section>
         ${estado.suspendendo ? `<section class="sec-d"><h3>Suspender o acesso em todos os sistemas</h3>
           <p>${esc(p.nome)} não consegue mais entrar no portal, no Projetos Transdata, no Transmobile nem na Melhoria Contínua. Dá para reativar depois.</p>
@@ -333,13 +382,18 @@
           ? `<button type="button" class="btn btn-c" data-acao="reativar" ${estado.salvando ? "disabled" : ""}>Reativar o acesso</button>`
           : `<button type="button" class="btn btn-perigo" data-acao="suspender" ${souEu || p.super_admin ? `disabled title="${souEu ? "Você não pode suspender a sua própria conta" : "Não é possível suspender um super admin"}"` : ""}>Suspender em todos os sistemas</button>`}
         <button type="button" class="btn btn-c" data-acao="fechar">Cancelar</button>
-        <button type="button" class="btn btn-p" data-acao="salvar" ${estado.salvando || !n ? "disabled" : ""}>${estado.salvando ? "Salvando…" : n ? `Salvar ${n === 1 ? "a alteração" : `as ${n} alterações`}` : "Salvar alterações"}</button>
+        <button type="button" class="btn btn-p" data-acao="salvar" ${estado.salvando || !n ? "disabled" : ""}>${estado.salvando ? "Salvando…" : textoSalvar(n)}</button>
       </div>
     </aside>`;
   }
   async function salvarPessoa(p) {
     const d = mudancas(p);
-    if (!Object.keys(d).length) return;
+    const n = totalMudancas(d);
+    if (!n) return;
+    const r = estado.rascunho;
+    const falta = r.cs_acesso && !r.cs.length ? "Marque pelo menos um papel no Projetos Transdata, ou desligue o acesso."
+      : r.tm_acesso && !r.tm ? "Escolha o nível no Projetos Transmobile, ou desligue o acesso." : "";
+    if (falta) { estado.erroDrawer = falta; desenhar(); return; }
     estado.salvando = true; estado.erroDrawer = ""; desenhar();
     try {
       await rpc("salvar_pessoa", { p_user: p.id, p_dados: d });
@@ -347,7 +401,7 @@
       estado.salvando = false;
       fecharPessoa();
       const nome = (pessoas().find((x) => x.id === p.id) || p).nome;
-      aviso(`${nome}: ${Object.keys(d).length === 1 ? "alteração salva e registrada" : `${Object.keys(d).length} alterações salvas e registradas`} no histórico.`);
+      aviso(`${nome}: ${n === 1 ? "alteração salva e registrada" : `${n} alterações salvas e registradas`} no histórico.`);
     } catch (e) {
       estado.salvando = false; estado.erroDrawer = mensagem(e); desenhar();
     }
@@ -396,7 +450,7 @@
         <tr><td><span class="nv nv-adm">Administrador</span></td><td>Tudo, inclusive excluir objetivos e liberar acessos.</td><td>${c("admin")}</td></tr>
         <tr><td><span class="nv nv-edit">Editor</span></td><td>Cria e edita objetivos e ações e marca o andamento.</td><td>${c("editor")}</td></tr>
         <tr><td><span class="nv nv-ler">Leitura</span></td><td>Só consulta.</td><td>${c("leitor")}</td></tr>
-      </tbody></table></div><p>Acesso livre: quem entra pela primeira vez vira editor.</p></div>`;
+      </tbody></table></div><p>Acesso livre: quem entra pela primeira vez vira editor. Quem estiver "Sem acesso" na central não entra (${ps.filter((p) => !temRm(p)).length} hoje).</p></div>`;
     } else {
       corpo = `<div class="detalhe-nv"><h3>Níveis do portal</h3><div class="rolagem"><table class="cap"><thead><tr><th>Nível</th><th>O que faz</th><th>Pessoas</th></tr></thead><tbody>
         <tr><td><span class="nv nv-adm">Super admin</span></td><td>Vê o quadrante "Configurações e ajustes", muda qualquer nível e suspende e reativa contas.</td><td>${ps.filter((p) => p.super_admin).length}</td></tr>
@@ -481,17 +535,19 @@
   }
 
   // ===== Histórico =====
-  function textoValor(v) {
+  const ROTULO_TM_MOD = Object.fromEntries(TM_MODULOS);
+  function textoValor(v, campo) {
     if (!v) return "—";
     if (v.startsWith("{")) { try { return textoPerfil(JSON.parse(v)).join(" · "); } catch (e) { /* texto comum */ } }
-    return v.split(", ").map((x) => ROTULO_CS[x] || ROTULO_RM[x] || x).join(", ");
+    if (campo === "Módulos") return v.split(", ").map((x) => ROTULO_TM_MOD[x] || x).join(", ");
+    return v.split(", ").map((x) => ROTULO_CS[x] || ROTULO_RM[x] || ROTULO_TM[x] || x).join(", ");
   }
   function vistaHistorico() {
     const h = estado.historico;
     return `<div class="cab-v"><div><h1>Histórico de alterações</h1><p>Tudo o que a central muda fica registrado: quem mudou, de quem, o quê e quando.</p></div></div>
       <section class="bloco">${h.length ? `<div class="rolagem"><table><thead><tr><th>Quando</th><th>Quem mudou</th><th>Pessoa</th><th>Onde</th><th>O que mudou</th></tr></thead>
         <tbody>${h.map((l) => `<tr><td>${dataHora(l.quando)}</td><td>${esc(l.autor || "—")}</td><td>${esc(l.pessoa || "—")}</td><td>${esc(l.sistema)}</td>
-          <td><b>${esc(l.campo)}</b>: ${esc(textoValor(l.antes))} → ${esc(textoValor(l.depois))}${l.motivo ? `<br><span class="na">Motivo: ${esc(l.motivo)}</span>` : ""}</td></tr>`).join("")}</tbody></table></div>`
+          <td><b>${esc(l.campo)}</b>: ${esc(textoValor(l.antes, l.campo))} → ${esc(textoValor(l.depois, l.campo))}${l.motivo ? `<br><span class="na">Motivo: ${esc(l.motivo)}</span>` : ""}</td></tr>`).join("")}</tbody></table></div>`
         : '<p class="vazio-bloco">Nenhuma alteração ainda. Cada ajuste feito na central aparece aqui.</p>'}</section>`;
   }
 
@@ -548,9 +604,9 @@
     const p = estado.aberta && pessoas().find((x) => x.id === estado.aberta);
     const botao = document.querySelector('[data-acao="salvar"]');
     if (!p || !botao) return;
-    const n = Object.keys(mudancas(p)).length;
+    const n = totalMudancas(mudancas(p));
     botao.disabled = !n || estado.salvando;
-    botao.textContent = n ? `Salvar ${n === 1 ? "a alteração" : `as ${n} alterações`}` : "Salvar alterações";
+    botao.textContent = textoSalvar(n);
   }
   document.addEventListener("input", (e) => {
     const t = e.target;
@@ -567,6 +623,15 @@
     if (t.id === "f-sis") { estado.sistema = t.value; desenhar(); return; }
     if (t.dataset.depCampo && estado.depRascunho) { estado.depRascunho[t.dataset.depCampo] = t.type === "checkbox" ? t.checked : t.value; return; }
     if (!estado.rascunho) return;
+    if (t.dataset.acesso) {
+      const p = pessoas().find((x) => x.id === estado.aberta);
+      if (!p) return;
+      mudarAcesso(p, t.dataset.acesso, t.checked);
+      estado.erroDrawer = "";
+      desenhar();
+      document.querySelector(`[data-acesso="${t.dataset.acesso}"]`)?.focus();
+      return;
+    }
     if (t.dataset.campo && t.tagName === "SELECT") {
       estado.rascunho[t.dataset.campo] = t.value;
     } else if (t.dataset.depPessoa) {
@@ -629,7 +694,7 @@
     const P = (id, nome, email, emp, dep, cargo, cs, tm, mods, rm, ult, extra) => Object.assign({
       id, email, nome, nome_definido: nome, empresa: emp, departamentos: Array.isArray(dep) ? dep : dep ? [dep] : [], cargo, suspensa_em: null, motivo_suspensao: null, conta_principal: null,
       ultimo_acesso: ult, criado_em: dias(90), super_admin: false, so_transmobile: false, cs_cadastro: true, cs_situacao: "ativo",
-      cs, tm_cadastro: tm.length > 0, tm, tm_modulos: mods, rm,
+      cs, tm_cadastro: tm.length > 0, tm, tm_modulos: mods, rm, sem_roadmap: false,
     }, extra || {});
     const todos = TM_MODULOS.map(([k]) => k);
     const pessoasDemo = [
@@ -642,7 +707,7 @@
       P("p7", "Fábio Lima", "fabio@exemplo.com", "e1", "d8", "Desenvolvimento", ["desenvolvimento"], [], [], "leitor", dias(5)),
       P("p8", "Fábio Lima", "fabio.lima@gmail.example", "e2", null, "", [], ["user"], todos, null, null, { cs_cadastro: false, so_transmobile: true, nome_definido: null, conta_principal: "p7" }),
       P("p9", "Gustavo Rocha", "gustavo@exemplo.com", "e1", "d11", "", ["leitor"], [], [], "leitor", dias(200), { suspensa_em: dias(10), motivo_suspensao: "Saiu da empresa" }),
-      P("p10", "Conta de teste", "teste@exemplo.com", "e3", null, "", ["admin"], [], [], "editor", dias(60)),
+      P("p10", "Conta de teste", "teste@exemplo.com", "e3", null, "", ["admin"], [], [], null, dias(60), { sem_roadmap: true }),
     ];
     const papeis = ORDEM_CS.map((papel) => ({ papel, permissoes: { scope: papel === "projetos" || papel === "gerente_projetos" ? "own" : "all",
       modules: { projects: { view: papel !== "comercial", create: ["admin", "super_admin", "projetos", "gerente_projetos"].includes(papel), edit: ["admin", "super_admin", "projetos", "gerente_projetos"].includes(papel) },
@@ -667,10 +732,30 @@
             reg(p.nome, "Portal", "Departamentos", n(p.departamentos), n(d.departamentos)); p.departamentos = d.departamentos;
           }
           if ("cargo" in d) { reg(p.nome, "Portal", "Cargo", p.cargo, d.cargo); p.cargo = d.cargo; }
+          if ("cs_acesso" in d) {
+            const tinha = p.cs_cadastro && p.cs_situacao === "ativo";
+            if (d.cs_acesso) {
+              if (!tinha) { reg(p.nome, "Projetos Transdata", "Acesso", "sem acesso", "com acesso"); p.cs_cadastro = true; p.cs_situacao = "ativo"; }
+              if (!(d.cs && d.cs.length) && !p.cs.length) d.cs = ["leitor"];
+            } else {
+              if (tinha || p.cs.length) { reg(p.nome, "Projetos Transdata", "Acesso", "com acesso", "sem acesso"); p.cs = []; p.cs_situacao = "pendente"; }
+              delete d.cs;
+            }
+          }
           if (d.cs) { reg(p.nome, "Projetos Transdata", "Papel", p.cs.join(", "), d.cs.join(", ")); p.cs = d.cs; }
+          if ("tm_acesso" in d) {
+            if (d.tm_acesso && !p.tm_cadastro) {
+              reg(p.nome, "Projetos Transmobile", "Acesso", "sem acesso", "com acesso"); p.tm_cadastro = true;
+              d.tm = d.tm || "user"; d.tm_modulos = d.tm_modulos || TODOS_TM.slice();
+            } else if (!d.tm_acesso) {
+              if (p.tm_cadastro) { reg(p.nome, "Projetos Transmobile", "Acesso", "com acesso", "sem acesso"); p.tm_cadastro = false; p.tm = []; p.tm_modulos = []; }
+              delete d.tm; delete d.tm_modulos;
+            }
+          }
           if (d.tm) { reg(p.nome, "Projetos Transmobile", "Nível", p.tm.join(", "), d.tm); p.tm = [d.tm]; }
           if (d.tm_modulos) { reg(p.nome, "Projetos Transmobile", "Módulos", p.tm_modulos.join(", "), d.tm_modulos.join(", ")); p.tm_modulos = d.tm_modulos; }
-          if (d.rm) { reg(p.nome, "Melhoria Contínua", "Nível", p.rm, d.rm); p.rm = d.rm; }
+          if (d.rm === "nenhum") { reg(p.nome, "Melhoria Contínua", "Acesso", p.rm || "ainda não entrou", "sem acesso"); p.rm = null; p.sem_roadmap = true; }
+          else if (d.rm) { reg(p.nome, "Melhoria Contínua", "Nível", p.rm || "sem acesso", d.rm); p.rm = d.rm; p.sem_roadmap = false; }
           return null;
         }
         if (fn === "salvar_departamento") {
