@@ -90,6 +90,10 @@ Central de permissões de todos os sistemas.
     - No CS Flow, a pessoa fica com todos os papéis dos departamentos.
     - No Transmobile e no Roadmap, fica o nível mais alto entre eles.
     - `portal.pessoas.departamento_id` continua só como o primeiro, para compatibilidade.
+  - **Uma pessoa pode trabalhar para mais de uma empresa**, por exemplo a Transdata e a Transmobile (desde 01/12, tabela `portal.pessoa_empresas`, migração `20261201100000_portal_varias_empresas.sql`).
+    - No painel, as empresas são etiquetas para marcar.
+    - O filtro e as contagens consideram todas as empresas da pessoa.
+    - `portal.pessoas.empresa_id` continua só como a primeira, para compatibilidade.
 - **Teste local:** `node ferramentas/portal-local.mjs` e abrir http://localhost:4173/configuracoes/?demo. O `?demo` só funciona em localhost e usa dados fictícios.
 - **Fases seguintes:** a Fase 2 é editar o que cada papel do CS Flow libera. A Fase 3 é unir contas duplicadas e convidar já com empresa e departamento.
 

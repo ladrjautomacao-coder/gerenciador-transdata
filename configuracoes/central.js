@@ -78,6 +78,10 @@
   const deps = (p) => p.departamentos || (p.departamento ? [p.departamento] : []);
   const ordemDep = (ids) => estado.dados.departamentos.map((d) => d.id).filter((id) => ids.includes(id));
   const nomesDeps = (p) => ordemDep(deps(p)).map((id) => departamento(id).nome);
+  // Uma pessoa pode trabalhar para mais de uma empresa (lista "empresas"; "empresa" é o antigo, de uma só)
+  const emps = (p) => p.empresas || (p.empresa ? [p.empresa] : []);
+  const ordemEmp = (ids) => estado.dados.empresas.map((e) => e.id).filter((id) => ids.includes(id));
+  const nomesEmps = (p) => ordemEmp(emps(p)).map((id) => empresa(id).nome);
   const NIVEL_TM = { user: 1, admin: 2 };
   const NIVEL_RM = { leitor: 1, editor: 2, admin: 3 };
   // Acesso a cada sistema: CS Flow = cadastro "ativo"; Transmobile = cadastro lá; Roadmap = livre, menos quem a central bloqueou
@@ -87,7 +91,7 @@
   const TODOS_TM = TM_MODULOS.map(([k]) => k);
   const parado = (p) => diasDesde(p.ultimo_acesso) > 90;
   const duplicada = (p) => !!p.conta_principal || pessoas().some((x) => x.conta_principal === p.id);
-  const teste = (p) => !!(empresa(p.empresa) && empresa(p.empresa).teste);
+  const teste = (p) => emps(p).some((id) => empresa(id) && empresa(id).teste);
 
   function aviso(texto, ruim) {
     document.querySelector(".toast")?.remove();
@@ -166,7 +170,8 @@
   // ===== Visão geral =====
   function vistaGeral() {
     const ps = pessoas();
-    const porEmpresa = estado.dados.empresas.map((e) => `${ps.filter((p) => p.empresa === e.id).length} ${e.nome}`).join(" · ");
+    const porEmpresa = estado.dados.empresas.map((e) => `${ps.filter((p) => emps(p).includes(e.id)).length} ${e.nome}`).join(" · ");
+    const nasDuas = ps.filter((p) => emps(p).filter((id) => empresa(id) && !empresa(id).teste).length > 1).length;
     const comDep = ps.filter((p) => deps(p).length).length;
     const itens = [
       ["semdep", ps.filter((p) => !deps(p).length).length, "Sem departamento", "Ligue cada pessoa a um ou mais departamentos: o perfil deles sugere o nível em cada sistema."],
@@ -179,7 +184,7 @@
     return `<div class="cab-v"><div><h1>Visão geral</h1><p>Quem acessa o quê no portal e em cada sistema, num lugar só. Cada sistema continua com os seus níveis; aqui é o lugar de ajustar.</p></div></div>
       <section class="kpis" aria-label="Números">
         <div class="bloco kpi"><small>Contas</small><b>${ps.length}</b><span>no login único</span></div>
-        <div class="bloco kpi"><small>Empresas</small><b>${estado.dados.empresas.filter((e) => !e.teste).length}</b><span>${esc(porEmpresa)}</span></div>
+        <div class="bloco kpi"><small>Empresas</small><b>${estado.dados.empresas.filter((e) => !e.teste).length}</b><span>${esc(porEmpresa)}${nasDuas ? ` · ${nasDuas} em mais de uma` : ""}</span></div>
         <div class="bloco kpi"><small>Departamentos</small><b>${estado.dados.departamentos.filter((d) => d.ativo).length}</b><span>${comDep} ${comDep === 1 ? "pessoa ligada" : "pessoas ligadas"}</span></div>
         <div class="bloco kpi"><small>Alterações</small><b>${estado.historico.length}</b><span>no histórico</span></div>
       </section>
@@ -204,7 +209,7 @@
     const termo = estado.busca.trim().toLowerCase();
     const ps = pessoas().filter((p) => {
       if (termo && !`${p.nome} ${p.email} ${p.cargo || ""}`.toLowerCase().includes(termo)) return false;
-      if (estado.empresa && p.empresa !== estado.empresa) return false;
+      if (estado.empresa === "-" ? emps(p).length : estado.empresa && !emps(p).includes(estado.empresa)) return false;
       if (estado.departamento === "-" ? deps(p).length : estado.departamento && !deps(p).includes(estado.departamento)) return false;
       if (estado.sistema === "cs" && !p.cs.length) return false;
       if (estado.sistema === "tm" && !p.tm_cadastro) return false;
@@ -217,16 +222,16 @@
       <section class="bloco" aria-label="Lista de pessoas">
         <div class="filtros">
           <div class="campo-f busca"><label for="f-busca">Buscar</label><input id="f-busca" type="search" placeholder="Nome, e-mail ou cargo" value="${esc(estado.busca)}" autocomplete="off"></div>
-          <div class="campo-f"><label for="f-emp">Empresa</label><select id="f-emp">${opc("", "Todas", estado.empresa)}${estado.dados.empresas.map((e) => opc(e.id, e.nome, estado.empresa)).join("")}</select></div>
+          <div class="campo-f"><label for="f-emp">Empresa</label><select id="f-emp">${opc("", "Todas", estado.empresa)}${estado.dados.empresas.map((e) => opc(e.id, e.nome, estado.empresa)).join("")}${opc("-", "Sem empresa", estado.empresa)}</select></div>
           <div class="campo-f"><label for="f-dep">Departamento</label><select id="f-dep">${opc("", "Todos", estado.departamento)}${estado.dados.departamentos.map((d) => opc(d.id, d.nome, estado.departamento)).join("")}${opc("-", "Sem departamento", estado.departamento)}</select></div>
           <div class="campo-f"><label for="f-sis">Sistema</label><select id="f-sis">${opc("", "Todos", estado.sistema)}${opc("cs", "Com papel no Projetos Transdata", estado.sistema)}${opc("tm", "Com cadastro no Transmobile", estado.sistema)}${opc("rm", "Já entrou na Melhoria Contínua", estado.sistema)}</select></div>
         </div>
         <div class="chips"><span>Pendências:</span>${chip("semdep", "Sem departamento")}${chip("nomeemail", "Nome é o e-mail")}${chip("duplicada", "Conta duplicada")}${chip("sotm", "Só Transmobile")}${chip("parado", "Sem entrar há 90 dias")}${chip("suspensa", "Suspensas")}</div>
         ${ps.length ? `<div class="rolagem"><table>
-          <thead><tr><th>Pessoa</th><th>Empresa</th><th>Departamentos</th><th>Portal</th><th>Projetos Transdata<small>CS Flow</small></th><th>Projetos Transmobile</th><th>Melhoria Contínua<small>Roadmap</small></th><th>Situação</th><th>Último acesso</th></tr></thead>
+          <thead><tr><th>Pessoa</th><th>Empresas</th><th>Departamentos</th><th>Portal</th><th>Projetos Transdata<small>CS Flow</small></th><th>Projetos Transmobile</th><th>Melhoria Contínua<small>Roadmap</small></th><th>Situação</th><th>Último acesso</th></tr></thead>
           <tbody>${ps.map((p) => `<tr class="linha${p.suspensa_em ? " suspensa" : ""}" tabindex="0" data-pessoa="${p.id}">
             <td><div class="pessoa"><span class="av" style="background:${cor(p.nome)}">${esc(iniciais(p.nome))}</span><div><b>${esc(p.nome)}</b><span>${esc(p.email)}${p.cargo ? ` · ${esc(p.cargo)}` : ""}</span></div></div></td>
-            <td>${empresa(p.empresa) ? esc(empresa(p.empresa).nome) : '<span class="vazio-c">Sem empresa</span>'}</td>
+            <td>${emps(p).length ? esc(nomesEmps(p).join(", ")) : '<span class="vazio-c">Sem empresa</span>'}</td>
             <td>${deps(p).length ? esc(nomesDeps(p).join(", ")) : '<span class="vazio-c">Sem departamento</span>'}</td>
             <td>${nvPortal(p)}</td><td>${nvCs(p)}</td><td>${nvTm(p)}</td><td>${nvRm(p)}</td><td>${situacao(p)}</td><td>${data(p.ultimo_acesso)}</td></tr>`).join("")}</tbody>
         </table></div>` : '<p class="vazio-bloco">Nenhuma conta com estes filtros.</p>'}
@@ -237,7 +242,7 @@
   // ===== Painel da pessoa =====
   function rascunhoDe(p) {
     return {
-      nome: nomeEhEmail(p) ? "" : p.nome, empresa: p.empresa || "", departamentos: ordemDep(deps(p)), cargo: p.cargo || "",
+      nome: nomeEhEmail(p) ? "" : p.nome, empresas: ordemEmp(emps(p)), departamentos: ordemDep(deps(p)), cargo: p.cargo || "",
       cs_acesso: temCs(p), cs: [...p.cs],
       tm_acesso: !!p.tm_cadastro, tm: p.tm.includes("admin") ? "admin" : p.tm.includes("user") ? "user" : "", tm_modulos: [...p.tm_modulos],
       rm_acesso: temRm(p), rm: p.rm || "",
@@ -269,7 +274,7 @@
   function mudancas(p) {
     const o = estado.original, r = estado.rascunho, d = {};
     if (r.nome.trim() && r.nome.trim() !== o.nome) d.nome = r.nome.trim();
-    if (r.empresa !== o.empresa) d.empresa = r.empresa;
+    if (!mesmaLista(r.empresas, o.empresas)) d.empresas = r.empresas;
     if (!mesmaLista(r.departamentos, o.departamentos)) d.departamentos = r.departamentos;
     if (r.cargo.trim() !== o.cargo) d.cargo = r.cargo.trim();
     if (r.cs_acesso !== o.cs_acesso) d.cs_acesso = r.cs_acesso;
@@ -343,7 +348,8 @@
         ${estado.erroDrawer ? `<div class="erro-d" role="alert">${esc(estado.erroDrawer)}</div>` : ""}
         <section class="sec-d"><h3>Dados da pessoa</h3>
           <div class="linha-d"><label for="d-nome">Nome</label><input type="text" id="d-nome" data-campo="nome" value="${esc(r.nome)}" placeholder="${esc(nomeEhEmail(p) ? "Nome completo" : p.nome)}" autocomplete="off"></div>
-          <div class="linha-d"><label for="d-emp">Empresa</label>${seletor("d-emp", "empresa", [["", "Sem empresa"], ...estado.dados.empresas.map((e) => [e.id, e.teste ? `${e.nome} (só para testes)` : e.nome])], r.empresa)}</div>
+          <div class="linha-d linha-topo"><span id="d-emp-rotulo">Empresas</span>
+            <div class="marcas" role="group" aria-labelledby="d-emp-rotulo">${estado.dados.empresas.map((e) => `<label><input type="checkbox" data-emp-pessoa="${e.id}" ${r.empresas.includes(e.id) ? "checked" : ""}> ${esc(e.nome)}${e.teste ? " (só para testes)" : ""}</label>`).join("")}</div></div>
           <div class="linha-d linha-topo"><span id="d-dep-rotulo">Departamentos</span>
             <div class="marcas" role="group" aria-labelledby="d-dep-rotulo">${estado.dados.departamentos.filter((d) => d.ativo || r.departamentos.includes(d.id)).map((d) => `<label><input type="checkbox" data-dep-pessoa="${d.id}" ${r.departamentos.includes(d.id) ? "checked" : ""}> ${esc(d.nome)}</label>`).join("")}</div></div>
           <div class="linha-d"><span></span><button type="button" class="btn btn-c btn-sm" data-acao="aplicar-perfil" ${r.departamentos.length ? "" : "disabled"}>${r.departamentos.length > 1 ? "Aplicar o perfil dos departamentos" : "Aplicar o perfil do departamento"}</button></div>
@@ -634,6 +640,10 @@
     }
     if (t.dataset.campo && t.tagName === "SELECT") {
       estado.rascunho[t.dataset.campo] = t.value;
+    } else if (t.dataset.empPessoa) {
+      const s = new Set(estado.rascunho.empresas);
+      if (t.checked) s.add(t.dataset.empPessoa); else s.delete(t.dataset.empPessoa);
+      estado.rascunho.empresas = ordemEmp([...s]);
     } else if (t.dataset.depPessoa) {
       const s = new Set(estado.rascunho.departamentos);
       if (t.checked) s.add(t.dataset.depPessoa); else s.delete(t.dataset.depPessoa);
@@ -692,14 +702,14 @@
       perfil: { cs_flow: n === "Projetos" ? "projetos" : n === "Implantação" ? "implantacao" : "leitor", transmobile: null, roadmap: n === "Projetos" ? "editor" : "leitor" } }));
     const dias = (n) => new Date(Date.now() - n * 86400000).toISOString();
     const P = (id, nome, email, emp, dep, cargo, cs, tm, mods, rm, ult, extra) => Object.assign({
-      id, email, nome, nome_definido: nome, empresa: emp, departamentos: Array.isArray(dep) ? dep : dep ? [dep] : [], cargo, suspensa_em: null, motivo_suspensao: null, conta_principal: null,
+      id, email, nome, nome_definido: nome, empresas: Array.isArray(emp) ? emp : emp ? [emp] : [], departamentos: Array.isArray(dep) ? dep : dep ? [dep] : [], cargo, suspensa_em: null, motivo_suspensao: null, conta_principal: null,
       ultimo_acesso: ult, criado_em: dias(90), super_admin: false, so_transmobile: false, cs_cadastro: true, cs_situacao: "ativo",
       cs, tm_cadastro: tm.length > 0, tm, tm_modulos: mods, rm, sem_roadmap: false,
     }, extra || {});
     const todos = TM_MODULOS.map(([k]) => k);
     const pessoasDemo = [
       P("p1", "Você (super admin)", "voce@exemplo.com", "e1", "d2", "Gerente de relacionamento", ["admin", "super_admin"], ["admin"], todos, "admin", dias(0), { super_admin: true }),
-      P("p2", "Ana Ribeiro", "ana@exemplo.com", "e1", ["d1", "d5"], "Diretoria", ["admin"], ["admin"], todos, "editor", dias(1)),
+      P("p2", "Ana Ribeiro", "ana@exemplo.com", ["e1", "e2"], ["d1", "d5"], "Diretoria", ["admin"], ["admin"], todos, "editor", dias(1)),
       P("p3", "Bruno Tavares", "bruno@exemplo.com", "e1", null, "Projetos", ["projetos"], ["user"], todos, "editor", dias(3)),
       P("p4", "Carla Nunes", "carla@exemplo.com", "e1", "d1", "", ["comercial"], [], [], "editor", dias(12)),
       P("p5", "diego@exemplo.com", "diego@exemplo.com", "e1", null, "", ["implantacao"], [], [], "editor", dias(40), { nome_definido: "diego@exemplo.com" }),
@@ -726,7 +736,10 @@
         if (fn === "salvar_pessoa") {
           const p = base.pessoas.find((x) => x.id === a.p_user), d = a.p_dados;
           if (d.nome) { reg(p.nome, "Portal", "Nome", p.nome, d.nome); p.nome = p.nome_definido = d.nome; }
-          if ("empresa" in d) { reg(p.nome, "Portal", "Empresa", (E.find((e) => e.id === p.empresa) || {}).nome, (E.find((e) => e.id === d.empresa) || {}).nome); p.empresa = d.empresa || null; }
+          if (d.empresas) {
+            const n = (ids) => E.filter((x) => ids.includes(x.id)).map((x) => x.nome).join(", ");
+            reg(p.nome, "Portal", "Empresas", n(p.empresas), n(d.empresas)); p.empresas = d.empresas;
+          }
           if (d.departamentos) {
             const n = (ids) => D.filter((x) => ids.includes(x.id)).map((x) => x.nome).join(", ");
             reg(p.nome, "Portal", "Departamentos", n(p.departamentos), n(d.departamentos)); p.departamentos = d.departamentos;
