@@ -93,6 +93,14 @@ Central de permissões de todos os sistemas.
 - **Teste local:** `node ferramentas/portal-local.mjs` e abrir http://localhost:4173/configuracoes/?demo. O `?demo` só funciona em localhost e usa dados fictícios.
 - **Fases seguintes:** a Fase 2 é editar o que cada papel do CS Flow libera. A Fase 3 é unir contas duplicadas e convidar já com empresa e departamento.
 
+## Versão no rodapé (desde 01/12/2026)
+
+- O rodapé da tela inicial e da central mostra a versão que o navegador carregou, por exemplo "Versão 36 · 01/12/2026 09:30".
+- Quando já existe uma versão mais nova no ar, o rodapé avisa "desatualizada" e mostra o botão **Atualizar**. A conferência roda ao abrir a página e ao voltar para a aba.
+- A versão fica em `versao.js`. O gancho `.githooks/pre-commit` carimba esse arquivo em todo commit: o número sobe 1, e a data vira a do commit. Não edite à mão.
+- O gancho precisa ser ativado uma vez em cada cópia do repositório: `git config core.hooksPath .githooks`. Sem isso, a versão não muda nos commits.
+- A lógica do rodapé está em `mostrar-versao.js`. Os dois arquivos também ficam guardados no `sw.js`, para o portal abrir offline.
+
 ## Testar no computador
 
 1. Rode `npm run build` em cada sistema (`projetostransdata`, `Projeto Transmobile`, `RoadMap de Evolução`).

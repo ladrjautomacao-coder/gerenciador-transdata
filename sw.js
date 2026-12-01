@@ -2,7 +2,7 @@
 // abrir rápido e funcionar mesmo sem internet. Sempre tenta a versão mais
 // nova na rede primeiro; só usa a cópia guardada se estiver offline.
 // Ao mudar a lista abaixo, aumente o número da versão.
-const CACHE = "portal-transdata-v7";
+const CACHE = "portal-transdata-v8";
 // Sistemas que abrem dentro deste endereço (CS Flow, Transmobile, Roadmap): cada um tem o seu
 // próprio service worker; este não guarda nem responde nada deles. A central de configurações
 // (/configuracoes/) também fica de fora: sempre direto da rede, nunca uma cópia antiga.
@@ -17,6 +17,8 @@ const ARQUIVOS = [
   "/app.js",
   "/cenas.js",
   "/cidade.js",
+  "/versao.js",
+  "/mostrar-versao.js",
   "/manifest.webmanifest",
   "/assets/logo-transdata.png",
   "/assets/icon-192.png",

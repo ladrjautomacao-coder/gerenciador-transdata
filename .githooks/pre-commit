@@ -1,0 +1,15 @@
+#!/bin/sh
+# Carimba a versão do portal (versao.js) em todo commit: o número sobe 1 e a data vira a de agora.
+# O rodapé do portal e da central mostra essa versão e avisa quando já existe uma mais nova no ar.
+# Ativar uma vez em cada cópia do repositório:  git config core.hooksPath .githooks
+raiz=$(git rev-parse --show-toplevel) || exit 1
+arquivo="$raiz/versao.js"
+atual=$(sed -n 's/.*numero: *\([0-9][0-9]*\).*/\1/p' "$arquivo" 2>/dev/null | head -n 1)
+numero=$(( ${atual:-0} + 1 ))
+data=$(date '+%Y-%m-%dT%H:%M')
+cat > "$arquivo" <<EOF
+// Versão do portal, carimbada em todo commit pelo gancho .githooks/pre-commit: não edite à mão.
+// numero sobe 1 a cada commit; data = quando o commit foi feito.
+window.PORTAL_VERSAO = { numero: $numero, data: "$data" };
+EOF
+git add "$arquivo"
