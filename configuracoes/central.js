@@ -92,6 +92,8 @@
   const parado = (p) => diasDesde(p.ultimo_acesso) > 90;
   const duplicada = (p) => !!p.conta_principal || pessoas().some((x) => x.conta_principal === p.id);
   const teste = (p) => emps(p).some((id) => empresa(id) && empresa(id).teste);
+  // Pendência "Sem departamento": não conta super admin nem conta suspensa (pedido do usuário, 01/12/2026)
+  const semDep = (p) => !deps(p).length && !p.super_admin && !p.suspensa_em;
 
   function aviso(texto, ruim) {
     document.querySelector(".toast")?.remove();
@@ -161,7 +163,7 @@
     ["modulos", "Módulos", "grade"], ["departamentos", "Departamentos e perfis", "predio"], ["historico", "Histórico", "relogio"]];
   const BREVE = ["Quadrantes do portal", "E-mails do login", "Empresas", "Integrações"];
   function lateral(atual) {
-    const pend = pessoas().filter((p) => !deps(p).length).length;
+    const pend = pessoas().filter(semDep).length;
     return `<aside class="lateral"><nav class="grupo-l" aria-label="Seções da central"><small>Permissões</small>
       ${NAV.map(([id, rot, ic]) => `<a href="#${id}" ${id === atual ? 'aria-current="page"' : ""}>${ico(ic)}${rot}${id === "pessoas" && pend ? `<span class="n" title="Pessoas sem departamento">${pend}</span>` : ""}</a>`).join("")}
     </nav><div class="grupo-l"><small>Próximos ajustes</small>${BREVE.map((b) => `<span class="breve">${b}<em>Em breve</em></span>`).join("")}</div></aside>`;
@@ -174,7 +176,7 @@
     const nasDuas = ps.filter((p) => emps(p).filter((id) => empresa(id) && !empresa(id).teste).length > 1).length;
     const comDep = ps.filter((p) => deps(p).length).length;
     const itens = [
-      ["semdep", ps.filter((p) => !deps(p).length).length, "Sem departamento", "Ligue cada pessoa a um ou mais departamentos: o perfil deles sugere o nível em cada sistema."],
+      ["semdep", ps.filter(semDep).length, "Sem departamento", "Ligue cada pessoa a um ou mais departamentos: o perfil deles sugere o nível em cada sistema. Super admins e contas suspensas não entram nesta conta."],
       ["nomeemail", ps.filter(nomeEhEmail).length, "Nome é o e-mail", "O nome aparece assim nas listas de responsável de todos os sistemas."],
       ["duplicada", ps.filter(duplicada).length, "Contas duplicadas", "A mesma pessoa com mais de uma conta. A união das contas chega na Fase 3."],
       ["sotm", ps.filter(soTm).length, "Só do Transmobile", "Contas criadas no Transmobile, sem acesso ao Projetos Transdata. Dá para liberar no painel da pessoa."],
@@ -196,7 +198,7 @@
   // ===== Pessoas =====
   function passaPend(p, id) {
     switch (id) {
-      case "semdep": return !deps(p).length;
+      case "semdep": return semDep(p);
       case "nomeemail": return nomeEhEmail(p);
       case "duplicada": return duplicada(p);
       case "sotm": return soTm(p);
