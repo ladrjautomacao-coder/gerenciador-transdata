@@ -55,6 +55,10 @@
     if (/failed to fetch|networkerror|network/i.test(m)) return "Sem conexão com o servidor. Verifique a internet e tente de novo.";
     return "Não foi possível concluir agora. Tente de novo em instantes.";
   }
+  // Quem estava com a troca pedida pelo super admin (user_metadata.trocar_senha): a marca sai com a senha nova
+  function comLimpeza(dados) {
+    return usuario && usuario.user_metadata && usuario.user_metadata.trocar_senha ? Object.assign({}, dados, { data: { trocar_senha: null } }) : dados;
+  }
   function pedeCodigo(erro) {
     const m = ((erro && erro.code) || "") + " " + ((erro && erro.message) || "");
     return /reauthentication_needed|requires reauthentication/i.test(m);
@@ -238,7 +242,7 @@
       if (!senhaBoa(nova)) { senha.aviso = { tipo: "erro", texto: "A senha precisa ter pelo menos 8 caracteres, com letras e números." }; return desenhar("c-senha"); }
       if (nova !== nova2) { senha.aviso = { tipo: "erro", texto: "As senhas não conferem." }; return desenhar("c-senha2"); }
       ocupado(form, true);
-      const r = await sb.auth.updateUser({ password: nova });
+      const r = await sb.auth.updateUser(comLimpeza({ password: nova }));
       if (r.error && pedeCodigo(r.error)) {
         // O Supabase pede confirmação: manda o código por e-mail (modelo "Reautenticação")
         const c = await sb.auth.reauthenticate();
@@ -260,7 +264,7 @@
       const codigo = valor("c-codigo").replace(/\s+/g, "");
       if (!/^\d{6,10}$/.test(codigo)) { senha.aviso = { tipo: "erro", texto: "Informe o código de números que enviamos por e-mail." }; return desenhar("c-codigo"); }
       ocupado(form, true);
-      const r = await sb.auth.updateUser({ password: senha.nova, nonce: codigo });
+      const r = await sb.auth.updateUser(comLimpeza({ password: senha.nova, nonce: codigo }));
       ocupado(form, false);
       if (r.error) { senha.aviso = { tipo: "erro", texto: mensagem(r.error) }; return desenhar("c-codigo"); }
       senha.nova = "";

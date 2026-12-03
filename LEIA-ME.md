@@ -82,6 +82,15 @@ Central de permissões de todos os sistemas.
   - As tabelas não têm políticas de acesso. Tudo passa pelas funções `carregar`, `listar_historico`, `salvar_pessoa` e `salvar_departamento`, que exigem super admin.
   - O schema `portal` foi incluído em `pgrst.db_schemas`.
 - **Suspender e reativar:** função de borda `portal-admin` (`supabase/functions/portal-admin`, verify_jwt ligado). Ela bloqueia o login no Supabase (ban), que vale para todos os sistemas, e registra tudo no histórico.
+- **Definir a senha de uma pessoa** (desde 03/12/2026): para quando o e-mail de "Esqueci minha senha" não chega e a pessoa liga para o super admin.
+  - No painel da pessoa, em **Senha de acesso** → **Definir nova senha**. O super admin digita a senha ou usa **Gerar**, que cria uma senha fácil de ditar, como `kmrt-4827-hpx`.
+  - A ação `definir_senha` da função `portal-admin` grava a senha no login único, que vale para o portal e para todos os sistemas.
+  - Não vale para a própria conta (essa troca em Minha conta) nem para outro super admin.
+  - Se o e-mail da conta não tinha sido confirmado, a conta fica confirmada junto.
+  - **"Pedir para trocar no próximo acesso"** vem marcado e grava `user_metadata.trocar_senha`.
+    - Ao entrar no portal com essa senha, a pessoa vê **"Criar a sua senha"** e só segue depois de criar uma senha diferente. A marca sai junto com a senha nova, aqui ou em Minha conta.
+    - Os sistemas não conferem a marca: a troca é pedida na entrada pelo portal.
+  - A senha aparece só no painel, até ele ser fechado. Ela não vai para o histórico, que registra só "Senha · definida pelo super admin", nem para os registros da função.
 - **Perfis por departamento** (decisão de 30/11): todos leitores, só Projetos edita. Implantação fica com o papel próprio do CS Flow, e o Transmobile não muda. O perfil só preenche o painel da pessoa; nada muda até salvar.
   - São 12 departamentos. O "Transmobile" entrou depois, pela migração `20261130200000_portal_departamento_transmobile.sql`.
   - Departamentos novos se criam na própria central ("+ Novo departamento").

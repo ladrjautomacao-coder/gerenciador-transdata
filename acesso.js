@@ -169,6 +169,10 @@
     return Object.assign({ token: token, tipo: tipo, senha: LINKS_EMAIL[tipo].depois === "senha" }, LINKS_EMAIL[tipo]);
   })();
   let convite = false; // "Criar nova senha" aberto por um convite (pessoa ainda sem senha)
+  // Senha definida pelo super admin na central de configurações, com "trocar no próximo acesso"
+  // (user_metadata.trocar_senha): antes de seguir para o portal ou para um sistema, a pessoa cria uma senha só dela.
+  let obrigatoria = false;
+  const precisaTrocar = function (sessao) { return !!(sessao && sessao.user && sessao.user.user_metadata && sessao.user.user_metadata.trocar_senha); };
   let modo = linkEmail ? "link-email"
     : /type=recovery/.test(url) ? "nova-senha"
     : pedido === "cadastro" ? "cadastro" : pedido === "senha" ? "esqueci" : "entrar";
@@ -200,8 +204,9 @@
     if (/already registered|already exists/i.test(m)) return "Este e-mail já tem acesso. Entre com sua senha ou use “Esqueci minha senha”.";
     if (/rate limit|too many|security purposes/i.test(m)) return "Muitas tentativas em pouco tempo. Espere alguns minutos e tente de novo.";
     if (/Cadastro permitido apenas|Database error saving new user/i.test(m)) return "O cadastro é só para e-mails @" + dominio + ".";
-    if (/password should|weak|at least/i.test(m)) return "Senha fraca. Use pelo menos 8 caracteres, com letras e números.";
+    // antes da "senha fraca": a mensagem do Supabase é "New password should be different from the old password."
     if (/different from the old|same password/i.test(m)) return "A nova senha precisa ser diferente da anterior.";
+    if (/password should|weak|at least/i.test(m)) return "Senha fraca. Use pelo menos 8 caracteres, com letras e números.";
     if (/failed to fetch|networkerror|network/i.test(m)) return "Sem conexão com o servidor. Verifique a internet e tente de novo.";
     return "Não foi possível concluir agora. Tente de novo em instantes.";
   }
@@ -280,12 +285,14 @@
         '<button type="button" class="botao-acesso secundario" data-reenviar="' + (cadastro ? "signup" : "senha") + '">Reenviar e-mail</button>' +
         '<div class="links-acesso">' + link("entrar", "Voltar para o login") + "</div>";
     } else if (modo === "nova-senha") {
-      titulo.textContent = convite ? "Criar a sua senha" : "Criar nova senha";
-      sub.textContent = convite ? "Convite aceito. Escolha a senha do seu acesso." : "Escolha a nova senha do seu acesso.";
+      titulo.textContent = convite || obrigatoria ? "Criar a sua senha" : "Criar nova senha";
+      sub.textContent = convite ? "Convite aceito. Escolha a senha do seu acesso."
+        : obrigatoria ? "A senha que você usou foi definida pelo administrador do portal. Crie uma senha só sua para continuar."
+        : "Escolha a nova senha do seu acesso.";
       html = '<form id="form-acesso" novalidate>' + caixaAviso() +
         campo("a-senha", convite ? "Senha" : "Nova senha", "password", { autocomplete: "new-password", dica: "Pelo menos 8 caracteres, com letras e números." }) +
         campo("a-senha2", convite ? "Confirmar senha" : "Confirmar nova senha", "password", { autocomplete: "new-password" }) +
-        '<button type="submit" class="botao-acesso">' + (convite ? "Salvar senha" : "Salvar nova senha") + "</button>" +
+        '<button type="submit" class="botao-acesso">' + (convite ? "Salvar senha" : obrigatoria ? "Salvar e continuar" : "Salvar nova senha") + "</button>" +
         "</form>" +
         '<div class="links-acesso">' + link("entrar", "Voltar para o login") + "</div>";
     } else if (modo === "link-email") {
@@ -365,12 +372,18 @@
       if (senha.length < 8 || !/[a-z]/i.test(senha) || !/[0-9]/.test(senha)) return ir("nova-senha", { tipo: "erro", texto: "A senha precisa ter pelo menos 8 caracteres, com letras e números." });
       if (senha !== senha2) return ir("nova-senha", { tipo: "erro", texto: "As senhas não conferem." });
       ocupado(true);
-      const r = await sb.auth.updateUser({ password: senha });
+      // Quem estava com a troca pedida pelo super admin: a marca sai junto com a senha nova
+      const atual = (await sb.auth.getSession()).data.session;
+      const r = await sb.auth.updateUser(precisaTrocar(atual) ? { password: senha, data: { trocar_senha: null } } : { password: senha });
       ocupado(false);
       if (r.error) return ir("nova-senha", { tipo: "erro", texto: traduzir(r.error) });
       modo = "entrar";
       aviso = null;
+      convite = false;
+      obrigatoria = false;
       limparUrl();
+      if (voltarAoSistema()) return; // veio de um sistema: segue para a página pedida
+      mostrarConta((await sb.auth.getSession()).data.session);
       mostrarPortal();
       return;
     }
@@ -468,6 +481,12 @@
     if (evento === "PASSWORD_RECOVERY") { modo = "nova-senha"; aviso = null; desenhar(); mostrarAcesso(); return; }
     // Link de e-mail aberto: fica na tela do botão, mesmo com outra conta já aberta neste navegador
     if (modo === "link-email") { mostrarAcesso(); return; }
+    // Senha definida pelo super admin: a pessoa cria a dela antes de seguir
+    if (precisaTrocar(sessao)) {
+      if (!obrigatoria || modo !== "nova-senha") { obrigatoria = true; convite = false; modo = "nova-senha"; aviso = null; desenhar(); }
+      mostrarAcesso();
+      return;
+    }
     if (modo === "nova-senha" && sessao) { desenhar(); mostrarAcesso(); return; }
     if (sessao) {
       if (voltarAoSistema()) return; // entrou (ou já estava): segue para a página do sistema

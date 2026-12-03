@@ -1,6 +1,6 @@
 // Central "Configurações e ajustes do portal" (Fase 1, 30/11/2026). Só o super admin do portal entra.
 // - Lê tudo por portal.carregar() e portal.listar_historico(); grava por portal.salvar_pessoa() e
-//   portal.salvar_departamento(). Suspender e reativar pela função de borda portal-admin.
+//   portal.salvar_departamento(). Suspender, reativar e definir a senha pela função de borda portal-admin.
 // - A central ajusta os níveis que cada sistema já tem (decisão do usuário): CS Flow (public.user_roles),
 //   Transmobile (transmobile.user_roles e user_module_access) e Roadmap (roadmap.membros).
 // - Dá e tira o acesso aos três sistemas (chave "Com acesso" em cada um): cs_acesso, tm_acesso e rm "nenhum".
@@ -40,6 +40,7 @@
     predio: '<path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v8h4"/><path d="M18 9h2a2 2 0 0 1 2 2v11h-4"/><path d="M10 6h4M10 10h4M10 14h4M10 18h4"/>',
     relogio: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
     x: '<path d="M18 6 6 18M6 6l12 12"/>',
+    chave: '<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/>',
     onibus: '<path d="M5 6.5A3.5 3.5 0 0 1 8.5 3h7A3.5 3.5 0 0 1 19 6.5V17H5z"/><path d="M5 11h14"/><path d="M8 14h.01M16 14h.01"/><path d="M7 17v3M17 17v3"/>',
     satelite: '<path d="M13 7 9 3 5 7l4 4"/><path d="m17 11 4 4-4 4-4-4"/><path d="m8 12 4 4 6-6-4-4z"/><path d="M9 21a6 6 0 0 0-6-6"/>',
     rota: '<circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/>',
@@ -54,6 +55,8 @@
   const estado = {
     dados: null, historico: [], email: "",
     aberta: null, original: null, rascunho: null, erroDrawer: "", salvando: false, suspendendo: false, motivo: "",
+    // senha definida pelo super admin (some ao fechar o painel; nunca vai para o banco além do login)
+    senha: { aberta: false, valor: "", trocar: true, salva: "", trocarSalvo: true, confirmou: false },
     busca: "", empresa: "", departamento: "", sistema: "", pend: "",
     aba: "cs", nivel: "admin",
     depEditando: null, depRascunho: null, novoDep: false, novoDepNome: "",
@@ -116,6 +119,7 @@
     "propria-conta": "Você não pode suspender a sua própria conta.", "super-admin": "Não é possível suspender um super admin.",
     motivo: "Escreva o motivo da suspensão.", "sem-permissao": "Só o super admin do portal pode fazer isso.",
     "sem-sessao": "A sua sessão terminou. Entre de novo no portal.", "nao-encontrada": "Conta não encontrada.",
+    "senha-fraca": "A senha precisa ter de 8 a 72 caracteres, com letras e números.",
   };
   async function acaoAdmin(corpo) {
     if (DEMO) return demo.admin(corpo);
@@ -125,6 +129,7 @@
       try { codigo = (await r.error.context.json()).erro || ""; } catch (e) { /* sem corpo */ }
       throw new Error(ERROS_ADMIN[codigo] || "Não foi possível concluir. Tente de novo.");
     }
+    return r.data;
   }
   async function recarregar() {
     const [d, h] = await Promise.all([rpc("carregar"), rpc("listar_historico", { p_limite: 300 })]);
@@ -268,11 +273,12 @@
     estado.aberta = id;
     estado.original = rascunhoDe(p);
     estado.rascunho = rascunhoDe(p);
-    estado.erroDrawer = ""; estado.suspendendo = false; estado.motivo = "";
+    estado.erroDrawer = ""; estado.suspendendo = false; estado.motivo = ""; limparSenha();
     desenhar();
     setTimeout(() => $(".drawer .x")?.focus(), 0);
   }
-  function fecharPessoa() { estado.aberta = null; estado.rascunho = null; estado.original = null; desenhar(); }
+  function fecharPessoa() { estado.aberta = null; estado.rascunho = null; estado.original = null; limparSenha(); desenhar(); }
+  function limparSenha() { estado.senha = { aberta: false, valor: "", trocar: true, salva: "", trocarSalvo: true, confirmou: false }; }
   function mudancas(p) {
     const o = estado.original, r = estado.rascunho, d = {};
     if (r.nome.trim() && r.nome.trim() !== o.nome) d.nome = r.nome.trim();
@@ -361,6 +367,7 @@
         <section class="sec-d"><h3>${ico("engrenagem")}Portal</h3>
           <p>${p.super_admin ? "Super admin: vê esta central e todos os quadrantes." : "Usuário: vê os quadrantes do portal e entra nos sistemas com o nível de cada um."}</p>
         </section>
+        ${secaoSenha(p, souEu)}
         <section class="sec-d"><div class="sec-cab"><h3>${ico("onibus")}Projetos Transdata <small>CS Flow</small></h3>${chave("cs", r.cs_acesso, "Projetos Transdata")}</div>
           ${avisoAcesso(p, "cs", "Projetos Transdata", "Os papéis lá são retirados, e o sistema mostra o aviso de acesso pendente.")}
           ${r.cs_acesso ? `<div class="marcas" role="group" aria-label="Papéis no Projetos Transdata">${ORDEM_CS.map((k) => `<label><input type="checkbox" data-cs="${k}" ${r.cs.includes(k) ? "checked" : ""}> ${ROTULO_CS[k]}</label>`).join("")}</div>
@@ -394,6 +401,61 @@
       </div>
     </aside>`;
   }
+  // ===== Senha definida pelo super admin (03/12/2026) =====
+  // Para quando o e-mail de "Esqueci minha senha" não chega: o super admin define a senha e passa por telefone.
+  // Senha gerada: fácil de ditar (sem 0/O, 1/l/I), ex.: kmrt-4827-hpx
+  function gerarSenha() {
+    const sorteio = (letras, n) => Array.from(crypto.getRandomValues(new Uint32Array(n)), (x) => letras[x % letras.length]).join("");
+    return `${sorteio("abcdefghjkmnpqrstuvwxyz", 4)}-${sorteio("23456789", 4)}-${sorteio("abcdefghjkmnpqrstuvwxyz", 3)}`;
+  }
+  const senhaBoa = (v) => v.length >= 8 && v.length <= 72 && /[a-z]/i.test(v) && /[0-9]/.test(v);
+  function secaoSenha(p, souEu) {
+    const s = estado.senha;
+    const quem = esc(nomeEhEmail(p) ? p.email : p.nome.split(" ")[0]);
+    const suspensa = p.suspensa_em ? `<div class="aviso-d">A conta está suspensa: a senha nova só vale depois de reativar o acesso.</div>` : "";
+    let corpo;
+    if (souEu) corpo = "<p>Para trocar a sua própria senha, use \"Minha conta\" no rodapé do portal.</p>";
+    else if (p.super_admin) corpo = "<p>A senha de outro super admin não é definida por aqui: ele troca em \"Minha conta\", no portal.</p>";
+    else if (s.salva) {
+      corpo = `<div class="aviso-d ok">Senha nova de ${quem} salva${s.confirmou ? " e conta confirmada (o e-mail de cadastro não tinha sido confirmado)" : ""}. Passe a senha à pessoa por telefone ou pessoalmente:</div>
+        <div class="senha-pronta"><code id="d-senha-salva">${esc(s.salva)}</code><button type="button" class="btn btn-c btn-sm" data-acao="copiar-senha">Copiar</button></div>
+        <p>${s.trocarSalvo ? `Ao entrar com ela, ${quem} cria uma senha só dela.` : "Ela vale até a pessoa trocar em \"Minha conta\"."} A senha não fica guardada em lugar nenhum: some ao fechar este painel.</p>`;
+    } else if (s.aberta) {
+      corpo = `${suspensa}<form class="senha-form" data-form-senha novalidate>
+          <label for="d-senha"><b>Nova senha</b></label>
+          <div class="senha-linha"><input type="text" id="d-senha" data-campo-senha value="${esc(s.valor)}" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="72" aria-describedby="d-senha-dica">
+            <button type="button" class="btn btn-c" data-acao="gerar-senha">Gerar</button></div>
+          <p id="d-senha-dica">Pelo menos 8 caracteres, com letras e números. "Gerar" cria uma senha fácil de ditar por telefone.</p>
+          <label class="marca-senha"><input type="checkbox" data-trocar-senha ${s.trocar ? "checked" : ""}> Pedir para ${quem} trocar a senha no próximo acesso</label>
+          <div class="senha-botoes"><button type="submit" class="btn btn-p" ${estado.salvando ? "disabled" : ""}>${estado.salvando ? "Salvando…" : "Salvar nova senha"}</button>
+            <button type="button" class="btn btn-c" data-acao="cancelar-senha">Cancelar</button></div>
+        </form>`;
+    } else {
+      corpo = `${suspensa}<p>Vale para o portal e todos os sistemas. Use quando o e-mail de "Esqueci minha senha" não chega para a pessoa.</p>
+        <div><button type="button" class="btn btn-c" data-acao="definir-senha">Definir nova senha</button></div>`;
+    }
+    return `<section class="sec-d"><h3>${ico("chave")}Senha de acesso</h3>${corpo}</section>`;
+  }
+  async function definirSenha(p) {
+    const s = estado.senha;
+    if (!senhaBoa(s.valor)) {
+      estado.erroDrawer = "A senha precisa ter de 8 a 72 caracteres, com letras e números.";
+      desenhar(); $("#d-senha")?.focus(); return;
+    }
+    estado.salvando = true; estado.erroDrawer = ""; desenhar();
+    try {
+      const r = await acaoAdmin({ acao: "definir_senha", user_id: p.id, senha: s.valor, trocar: s.trocar });
+      estado.senha = { aberta: false, valor: "", trocar: s.trocar, salva: s.valor, trocarSalvo: s.trocar, confirmou: !!(r && r.email_confirmado) };
+      estado.salvando = false;
+      try { estado.historico = (await rpc("listar_historico", { p_limite: 300 })) || estado.historico; } catch (e) { /* o histórico atualiza na próxima carga */ }
+      desenhar();
+      $('[data-acao="copiar-senha"]')?.focus();
+      aviso(`Senha de ${p.nome} definida e registrada no histórico (sem a senha).`);
+    } catch (e) {
+      estado.salvando = false; estado.erroDrawer = mensagem(e); desenhar(); $("#d-senha")?.focus();
+    }
+  }
+
   async function salvarPessoa(p) {
     const d = mudancas(p);
     const n = totalMudancas(d);
@@ -599,6 +661,12 @@
       case "cancelar-suspensao": estado.suspendendo = false; estado.motivo = ""; desenhar(); break;
       case "confirmar-suspensao": if (p) suspensao(p, true); break;
       case "reativar": if (p) suspensao(p, false); break;
+      case "definir-senha": estado.senha.aberta = true; estado.erroDrawer = ""; desenhar(); setTimeout(() => $("#d-senha")?.focus(), 0); break;
+      case "gerar-senha": estado.senha.valor = gerarSenha(); desenhar(); setTimeout(() => { const i = $("#d-senha"); if (i) { i.focus(); i.select(); } }, 0); break;
+      case "cancelar-senha": limparSenha(); estado.erroDrawer = ""; desenhar(); setTimeout(() => $('[data-acao="definir-senha"]')?.focus(), 0); break;
+      case "copiar-senha":
+        navigator.clipboard.writeText(estado.senha.salva).then(() => aviso("Senha copiada."), () => aviso("Não foi possível copiar: selecione a senha e copie.", true));
+        break;
       case "novo-dep": estado.novoDep = true; desenhar(); setTimeout(() => $("#novo-dep-nome")?.focus(), 0); break;
       case "cancelar-novo-dep": estado.novoDep = false; estado.novoDepNome = ""; desenhar(); break;
       case "cancelar-dep": estado.depEditando = null; estado.depRascunho = null; desenhar(); break;
@@ -621,6 +689,7 @@
     if (t.id === "f-busca") { estado.busca = t.value; desenhar(); return; }
     if (t.id === "novo-dep-nome") { estado.novoDepNome = t.value; return; }
     if (t.matches("[data-campo-motivo]")) { estado.motivo = t.value; return; }
+    if (t.matches("[data-campo-senha]")) { estado.senha.valor = t.value; return; }
     if (t.dataset.depCampo && estado.depRascunho && t.type !== "checkbox") { estado.depRascunho[t.dataset.depCampo] = t.value; return; }
     if (estado.rascunho && t.dataset.campo && (t.tagName === "INPUT")) { estado.rascunho[t.dataset.campo] = t.value; atualizarRodape(); }
   });
@@ -629,6 +698,7 @@
     if (t.id === "f-emp") { estado.empresa = t.value; desenhar(); return; }
     if (t.id === "f-dep") { estado.departamento = t.value; desenhar(); return; }
     if (t.id === "f-sis") { estado.sistema = t.value; desenhar(); return; }
+    if (t.matches("[data-trocar-senha]")) { estado.senha.trocar = t.checked; return; }
     if (t.dataset.depCampo && estado.depRascunho) { estado.depRascunho[t.dataset.depCampo] = t.type === "checkbox" ? t.checked : t.value; return; }
     if (!estado.rascunho) return;
     if (t.dataset.acesso) {
@@ -670,6 +740,11 @@
     const f = e.target;
     if (f.matches("[data-form-dep]")) { e.preventDefault(); salvarDep(f.dataset.formDep); }
     if (f.matches("[data-form-novo-dep]")) { e.preventDefault(); criarDep(); }
+    if (f.matches("[data-form-senha]")) {
+      e.preventDefault();
+      const p = estado.aberta && pessoas().find((x) => x.id === estado.aberta);
+      if (p) definirSenha(p);
+    }
   });
   window.addEventListener("hashchange", () => { estado.aberta = null; desenhar(); window.scrollTo(0, 0); });
 
@@ -785,6 +860,10 @@
       async admin(c) {
         await new Promise((r) => setTimeout(r, 150));
         const p = base.pessoas.find((x) => x.id === c.user_id);
+        if (c.acao === "definir_senha") {
+          reg(p.nome, "Todos os sistemas", "Senha", null, "definida pelo super admin", c.trocar ? "a pessoa troca no próximo acesso" : null);
+          return { ok: true, email_confirmado: false };
+        }
         p.suspensa_em = c.acao === "suspender" ? new Date().toISOString() : null;
         p.motivo_suspensao = c.acao === "suspender" ? c.motivo : null;
         reg(p.nome, "Todos os sistemas", "Acesso", c.acao === "suspender" ? "ativo" : "suspenso", c.acao === "suspender" ? "suspenso" : "ativo", c.motivo);

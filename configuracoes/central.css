@@ -164,6 +164,15 @@ tr.suspensa td { opacity: .62; }
 .drawer-rodape { display: flex; flex-wrap: wrap; gap: 8px; padding: 14px 20px max(14px, env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--border); }
 .drawer-rodape .btn-p { margin-left: auto; }
 .suspender-form { display: grid; gap: 8px; width: 100%; }
+/* Senha definida pelo super admin */
+.senha-form { display: grid; gap: 8px; }
+.senha-linha { display: flex; gap: 8px; }
+.drawer .senha-linha input { flex: 1; font-family: ui-monospace, Consolas, monospace; letter-spacing: .04em; }
+.marca-senha { display: flex; align-items: center; gap: 8px; font-size: 13.5px; cursor: pointer; }
+.marca-senha input { accent-color: var(--brand); width: 16px; height: 16px; }
+.senha-botoes { display: flex; flex-wrap: wrap; gap: 8px; }
+.senha-pronta { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px dashed var(--brand); border-radius: 10px; background: var(--tint); }
+.senha-pronta code { flex: 1; font-family: ui-monospace, Consolas, monospace; font-size: 18px; font-weight: 700; letter-spacing: .06em; color: var(--brand); overflow-wrap: anywhere; }
 
 /* Níveis */
 .abas { display: flex; flex-wrap: wrap; gap: 6px; }
