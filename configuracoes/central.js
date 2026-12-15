@@ -5,6 +5,10 @@
 //   Transmobile (transmobile.user_roles e user_module_access) e Roadmap (roadmap.membros).
 // - Dá e tira o acesso aos três sistemas (chave "Com acesso" em cada um): cs_acesso, tm_acesso e rm "nenhum".
 // - Modo demonstração (só em localhost, com ?demo): dados fictícios, nada vai para o banco.
+// - Níveis novos (Administração unificada, prévia desde 15/12/2026): 5 níveis × departamento × alcance, mais
+//   ajustes por pessoa e "Responde a". Lê por portal.carregar_acesso() e portal.comparar_cs_flow(); grava por
+//   salvar_permissoes, salvar_departamento_sistema, salvar_ajustes e definir_responde_a. O Projetos Transdata
+//   só passa a seguir estas regras na troca (etapa 3).
 (function () {
   "use strict";
 
@@ -47,6 +51,9 @@
     cifrao: '<circle cx="12" cy="12" r="9.5"/><path d="M15.5 8.5H11a2 2 0 0 0 0 4h2a2 2 0 0 1 0 4H8.5"/><path d="M12 6.5v11"/>',
     ferramenta: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9l-3.8 3.8z"/>',
     caixa: '<path d="M21 8a2 2 0 0 0-1-1.7l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.7l7 4a2 2 0 0 0 2 0l7-4a2 2 0 0 0 1-1.7z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>',
+    escada: '<path d="M3 20h5v-5h5v-5h5V5h3"/>',
+    pessoa: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+    conferir: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/>',
     engrenagem: '<path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   };
   const ico = (n) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICO[n] || ""}</svg>`;
@@ -60,6 +67,11 @@
     busca: "", empresa: "", departamento: "", sistema: "", pend: "",
     aba: "cs", nivel: "admin",
     depEditando: null, depRascunho: null, novoDep: false, novoDepNome: "",
+    // níveis novos: regras (carregar_acesso), conferência da troca e o que ainda não foi salvo em cada tela
+    acesso: null, comparacao: [],
+    permRascunho: {}, salvandoPerm: false,
+    depSis: null, depSisR: null,
+    ap: { id: null, filtro: "ajustes", busca: "", mud: [], motivo: "", prazo: "", erro: "", salvando: false },
   };
 
   // ===== Utilidades =====
@@ -132,9 +144,14 @@
     return r.data;
   }
   async function recarregar() {
-    const [d, h] = await Promise.all([rpc("carregar"), rpc("listar_historico", { p_limite: 300 })]);
+    // Os níveis novos não travam o resto: se falharem, a central abre como antes e as telas deles avisam
+    const [d, h, a, c] = await Promise.all([rpc("carregar"), rpc("listar_historico", { p_limite: 300 }),
+      rpc("carregar_acesso").catch((e) => { console.warn("Níveis novos:", e); return null; }),
+      rpc("comparar_cs_flow").catch((e) => { console.warn("Conferência da troca:", e); return null; })]);
     estado.dados = d;
     estado.historico = h || [];
+    estado.acesso = a;
+    estado.comparacao = c || [];
   }
 
   // ===== Níveis na tabela =====
@@ -166,11 +183,17 @@
   // ===== Lateral =====
   const NAV = [["geral", "Visão geral", "painel"], ["pessoas", "Pessoas", "pessoas"], ["niveis", "Níveis de acesso", "escudo"],
     ["modulos", "Módulos", "grade"], ["departamentos", "Departamentos e perfis", "predio"], ["historico", "Histórico", "relogio"]];
+  const NAV_NOVO = [["niveis-hierarquicos", "Níveis hierárquicos", "escada"], ["permissoes", "Permissões", "chave"],
+    ["acesso-pessoa", "Acesso por pessoa", "pessoa"], ["conferencia", "Conferência da troca", "conferir"]];
   const BREVE = ["Quadrantes do portal", "E-mails do login", "Empresas", "Integrações"];
   function lateral(atual) {
     const pend = pessoas().filter(semDep).length;
+    const comAjuste = estado.acesso ? new Set(estado.acesso.ajustes.map((a) => a.user_id)).size : 0;
+    const link = ([id, rot, ic], extra) => `<a href="#${id}" ${id === atual ? 'aria-current="page"' : ""}>${ico(ic)}${rot}${extra || ""}</a>`;
     return `<aside class="lateral"><nav class="grupo-l" aria-label="Seções da central"><small>Permissões</small>
-      ${NAV.map(([id, rot, ic]) => `<a href="#${id}" ${id === atual ? 'aria-current="page"' : ""}>${ico(ic)}${rot}${id === "pessoas" && pend ? `<span class="n" title="Pessoas sem departamento">${pend}</span>` : ""}</a>`).join("")}
+      ${NAV.map((n) => link(n, n[0] === "pessoas" && pend ? `<span class="n" title="Pessoas sem departamento">${pend}</span>` : "")).join("")}
+    </nav><nav class="grupo-l" aria-label="Níveis novos"><small>Níveis novos <em class="selo-previa">Prévia</em></small>
+      ${NAV_NOVO.map((n) => link(n, n[0] === "acesso-pessoa" && comAjuste ? `<span class="n n-neutro" title="Pessoas com ajustes">${comAjuste}</span>` : "")).join("")}
     </nav><div class="grupo-l"><small>Próximos ajustes</small>${BREVE.map((b) => `<span class="breve">${b}<em>Em breve</em></span>`).join("")}</div></aside>`;
   }
 
@@ -253,6 +276,7 @@
       cs_acesso: temCs(p), cs: [...p.cs],
       tm_acesso: !!p.tm_cadastro, tm: p.tm.includes("admin") ? "admin" : p.tm.includes("user") ? "user" : "", tm_modulos: [...p.tm_modulos],
       rm_acesso: temRm(p), rm: p.rm || "",
+      responde_a: (estado.acesso && estado.acesso.responde_a[p.id]) || "",
     };
   }
   // Ligar ou desligar a chave de acesso de um sistema no painel. Ao ligar, já sugere o nível de entrada.
@@ -292,6 +316,7 @@
     if (r.tm_acesso && !mesmaLista(r.tm_modulos, o.tm_modulos)) d.tm_modulos = r.tm_modulos;
     if (!r.rm_acesso) { if (o.rm_acesso) d.rm = "nenhum"; }
     else if (r.rm && r.rm !== o.rm) d.rm = r.rm;
+    if (estado.acesso && r.responde_a !== o.responde_a) d.responde_a = r.responde_a || null;
     return d;
   }
   // Conta o que a pessoa vê como alteração: dar o acesso já com o nível de entrada é uma só.
@@ -363,6 +388,9 @@
           <div class="linha-d"><span></span><button type="button" class="btn btn-c btn-sm" data-acao="aplicar-perfil" ${r.departamentos.length ? "" : "disabled"}>${r.departamentos.length > 1 ? "Aplicar o perfil dos departamentos" : "Aplicar o perfil do departamento"}</button></div>
           <p>Marque um ou mais. O perfil preenche abaixo o nível em cada sistema; com vários departamentos, a pessoa fica com todos os papéis do Projetos Transdata e o nível mais alto nos outros sistemas. Nada muda até você salvar.</p>
           <div class="linha-d"><label for="d-cargo">Cargo</label><input type="text" id="d-cargo" data-campo="cargo" value="${esc(r.cargo)}" placeholder="Ex.: Analista de projetos" autocomplete="off"></div>
+          ${estado.acesso ? `<div class="linha-d"><label for="d-resp">Responde a</label>${seletor("d-resp", "responde_a",
+            [["", "Ninguém"], ...pessoas().filter((x) => x.id !== p.id && (!x.suspensa_em || x.id === r.responde_a)).map((x) => [x.id, x.nome])], r.responde_a)}</div>
+          <p>O gestor da pessoa. Nos níveis novos, quem tem o alcance "da equipe" altera também o que é de quem responde a ele.</p>` : ""}
         </section>
         <section class="sec-d"><h3>${ico("engrenagem")}Portal</h3>
           <p>${p.super_admin ? "Super admin: vê esta central e todos os quadrantes." : "Usuário: vê os quadrantes do portal e entra nos sistemas com o nível de cada um."}</p>
@@ -371,7 +399,8 @@
         <section class="sec-d"><div class="sec-cab"><h3>${ico("onibus")}Projetos Transdata <small>CS Flow</small></h3>${chave("cs", r.cs_acesso, "Projetos Transdata")}</div>
           ${avisoAcesso(p, "cs", "Projetos Transdata", "Os papéis lá são retirados, e o sistema mostra o aviso de acesso pendente.")}
           ${r.cs_acesso ? `<div class="marcas" role="group" aria-label="Papéis no Projetos Transdata">${ORDEM_CS.map((k) => `<label><input type="checkbox" data-cs="${k}" ${r.cs.includes(k) ? "checked" : ""}> ${ROTULO_CS[k]}</label>`).join("")}</div>
-            <p>Pode ter mais de um papel. O papel define módulos, ações e se a pessoa vê todos os projetos ou só os dela (veja Níveis de acesso).${p.cs_cadastro ? "" : " A conta ganha o cadastro no Projetos Transdata, na empresa Transdata."}</p>`
+            <p>Pode ter mais de um papel. O papel define módulos, ações e se a pessoa vê todos os projetos ou só os dela (veja Níveis de acesso).${p.cs_cadastro ? "" : " A conta ganha o cadastro no Projetos Transdata, na empresa Transdata."}</p>
+            ${linhaNivelNovo(p)}`
             : `<p>${p.cs_cadastro ? "Sem acesso: ao abrir o Projetos Transdata, a pessoa vê o aviso de acesso pendente." : "Sem acesso: esta conta ainda não tem cadastro no Projetos Transdata."} Ligue a chave para liberar.</p>`}
         </section>
         <section class="sec-d"><div class="sec-cab"><h3>${ico("satelite")}Projetos Transmobile</h3>${chave("tm", r.tm_acesso, "Projetos Transmobile")}</div>
@@ -466,7 +495,10 @@
     if (falta) { estado.erroDrawer = falta; desenhar(); return; }
     estado.salvando = true; estado.erroDrawer = ""; desenhar();
     try {
-      await rpc("salvar_pessoa", { p_user: p.id, p_dados: d });
+      // "Responde a" é dos níveis novos e tem a função dela; o resto vai junto em salvar_pessoa
+      const { responde_a, ...resto } = d;
+      if (Object.keys(resto).length) await rpc("salvar_pessoa", { p_user: p.id, p_dados: resto });
+      if ("responde_a" in d) await rpc("definir_responde_a", { p_user: p.id, p_gestor: responde_a });
       await recarregar();
       estado.salvando = false;
       fecharPessoa();
@@ -621,8 +653,479 @@
         : '<p class="vazio-bloco">Nenhuma alteração ainda. Cada ajuste feito na central aparece aqui.</p>'}</section>`;
   }
 
+  // ===== Níveis novos (prévia, 15/12/2026) =====
+  // Nível (quanto a pessoa faz) × departamento (em que módulos) × alcance (quais registros altera), mais os ajustes
+  // por pessoa. Só o Projetos Transdata tem módulos aqui por enquanto; os outros sistemas seguem com os níveis deles.
+  const SIS = "cs_flow";
+  const ALCANCES = { proprios: "Só os próprios", equipe: "Da equipe", todos: "Todos" };
+  const AC = () => estado.acesso;
+  const nomeNivel = (n) => (n ? ((AC() && AC().niveis.find((x) => x.nivel === n)) || {}).nome || String(n) : "Sem acesso");
+  const modulosCs = () => AC().modulos.filter((m) => m.sistema === SIS).sort((a, b) => a.ordem - b.ordem);
+  const moduloCs = (k) => AC().modulos.find((m) => m.sistema === SIS && m.modulo === k);
+  const rotAcao = (m, a) => (m.rotulos && m.rotulos[a]) || ACOES[a] || a;
+  const itemAj = (x) => `${x.tipo}|${x.modulo || ""}|${x.acao || ""}`;
+  const valeHoje = (x) => !x.vale_ate || x.vale_ate >= AC().hoje;
+  const dataCurta = (d) => (d ? d.split("-").reverse().join("/") : "");
+  const primeiroNome = (p) => (nomeEhEmail(p) ? p.email : p.nome.split(" ")[0]);
+  const listaNomes = (ps, n) => {
+    const nomes = ps.map((p) => p.nome), max = n || 3;
+    return nomes.length <= max ? nomes.join(", ").replace(/, ([^,]*)$/, " e $1") : `${nomes.slice(0, max).join(", ")} e mais ${nomes.length - max}`;
+  };
+  // nível a partir do qual a ação vale; comRascunho = com o que ainda não foi salvo na tela Permissões
+  function nivelMin(modulo, acao, comRascunho) {
+    const k = `${modulo}|${acao}`;
+    if (comRascunho && k in estado.permRascunho) return estado.permRascunho[k];
+    const p = AC().permissoes.find((x) => x.sistema === SIS && x.modulo === modulo && x.acao === acao);
+    return p ? p.nivel_minimo : 4;
+  }
+
+  // A mesma conta de portal._acesso (supabase/migrations/20261215100000_portal_niveis_permissoes.sql): mudou lá,
+  // muda aqui. Serve para mostrar o efeito de uma mudança antes de salvar; a tela Conferência confere as duas.
+  // o.perm(modulo, acao) = nível mínimo; o.deps = departamento_sistemas; o.ajustes = ajustes. Sem "o", o que está salvo.
+  function calcAcesso(p, o) {
+    o = o || {};
+    const a = AC();
+    const perm = o.perm || ((m, ac) => nivelMin(m, ac, false));
+    const aj = (o.ajustes || a.ajustes).filter((x) => x.user_id === p.id && x.sistema === SIS && valeHoje(x));
+    const sup = !!p.super_admin;
+    const meus = (o.deps || a.departamentos).filter((x) => x.sistema === SIS && deps(p).includes(x.departamento_id));
+    const S = a.sistemas.find((s) => s.sistema === SIS) || {};
+    let nivel, origem, abertos, consulta;
+    if (meus.length) {
+      nivel = Math.max(...meus.map((x) => x.nivel));
+      origem = "Departamento " + ordemDep(meus.filter((x) => x.nivel === nivel).map((x) => x.departamento_id)).map((id) => departamento(id).nome).join(", ");
+      abertos = [...new Set(meus.flatMap((x) => x.modulos))];
+      consulta = [...new Set(meus.flatMap((x) => x.modulos_consulta))];
+    } else {
+      nivel = S.nivel_sem_departamento || null;
+      origem = nivel ? "Sem departamento" : null;
+      abertos = S.modulos_sem_departamento || [];
+      consulta = [];
+    }
+    const nivelPadrao = nivel, origemPadrao = origem;
+    const ajN = aj.find((x) => x.tipo === "nivel");
+    if (ajN) { nivel = ajN.nivel; origem = "Ajuste"; }
+    if (sup) { nivel = 5; origem = "Super admin"; }
+    else if (!temCs(p)) { nivel = null; origem = "Sem acesso"; }
+    const alcancePadrao = nivel ? (a.niveis.find((n) => n.nivel === nivel) || {}).alcance_padrao || null : null;
+    let alcance = alcancePadrao, alcanceOrigem = nivel ? `Padrão do ${nomeNivel(nivel)}` : null;
+    const ajA = !sup && nivel ? aj.find((x) => x.tipo === "alcance") : null;
+    if (ajA) { alcance = ajA.alcance; alcanceOrigem = "Ajuste"; }
+    const impl = a.implantadores.includes(p.id);
+    const modulos = {};
+    for (const m of modulosCs()) {
+      let dadas = aj.filter((x) => x.tipo === "acao" && x.modulo === m.modulo && x.efeito === "dar").map((x) => x.acao);
+      let tiradas = aj.filter((x) => x.tipo === "acao" && x.modulo === m.modulo && x.efeito === "tirar").map((x) => x.acao);
+      let padrao, org;
+      if (sup) { padrao = m.acoes; org = "super_admin"; dadas = []; tiradas = []; }
+      else if (!nivel) { padrao = []; org = "sem_acesso"; dadas = []; tiradas = []; }
+      else if (nivel >= 4) { padrao = m.acoes; org = "administrador"; }
+      else if (m.exige_funcao === "implantador" && !impl) { padrao = []; org = "sem_funcao"; }
+      else if (abertos.includes(m.modulo)) { padrao = m.acoes.filter((x) => perm(m.modulo, x) <= nivel); org = "departamento"; }
+      else if (consulta.includes(m.modulo)) { padrao = m.acoes.filter((x) => perm(m.modulo, x) <= 1); org = "consulta"; }
+      else { padrao = []; org = "fechado"; }
+      const acoes = m.acoes.filter((x) => (padrao.includes(x) || dadas.includes(x)) && !tiradas.includes(x));
+      modulos[m.modulo] = { acoes, padrao, origem: org, dadas, tiradas };
+    }
+    return { tem: sup || temCs(p), nivel, origem, nivelPadrao, origemPadrao, alcance, alcancePadrao, alcanceOrigem, modulos, implantador: impl };
+  }
+  // A conta da central bate com a do banco (portal._acesso)? Devolve quem não bate.
+  function divergencias() {
+    const a = AC();
+    if (!a || !a.acesso) return [];
+    return pessoas().filter((p) => {
+      const s = a.acesso[p.id];
+      if (!s) return false;
+      const c = calcAcesso(p);
+      return (s.nivel ?? null) !== (c.nivel ?? null) || (s.alcance ?? null) !== (c.alcance ?? null)
+        || modulosCs().some((m) => !mesmaLista((s.modulos[m.modulo] || {}).acoes || [], c.modulos[m.modulo].acoes));
+    });
+  }
+  // O que muda de uma conta para a outra, em palavras
+  function diferencas(antes, depois) {
+    const ganha = [], perde = [];
+    for (const m of modulosCs()) {
+      const a = antes.modulos[m.modulo].acoes, d = depois.modulos[m.modulo].acoes;
+      for (const ac of m.acoes) {
+        if (!a.includes(ac) && d.includes(ac)) ganha.push(`${m.nome} › ${rotAcao(m, ac)}`);
+        if (a.includes(ac) && !d.includes(ac)) perde.push(`${m.nome} › ${rotAcao(m, ac)}`);
+      }
+    }
+    return [
+      antes.nivel !== depois.nivel ? `nível ${nomeNivel(antes.nivel)} → ${nomeNivel(depois.nivel)}` : "",
+      antes.alcance !== depois.alcance && depois.alcance ? `alcance ${(ALCANCES[antes.alcance] || "—").toLowerCase()} → ${ALCANCES[depois.alcance].toLowerCase()}` : "",
+      ganha.length ? `ganha ${ganha.join(", ")}` : "",
+      perde.length ? `perde ${perde.join(", ")}` : "",
+    ].filter(Boolean).join("; ");
+  }
+  // Quem muda com as regras "o" (rascunho), comparando com o que está salvo
+  const afetados = (o) => pessoas().filter((p) => temCs(p) && !p.super_admin)
+    .map((p) => ({ p, txt: diferencas(calcAcesso(p), calcAcesso(p, o)) })).filter((x) => x.txt);
+  function blocoAfetados(lista) {
+    if (!lista.length) return "<p>Não muda nada para ninguém hoje; vale para quem chegar a este nível ou departamento depois.</p>";
+    return `<p>Afeta ${lista.length === 1 ? "1 pessoa" : `${lista.length} pessoas`}: ${esc(listaNomes(lista.map((x) => x.p), 5))}.</p>
+      <details><summary>O que muda para cada uma</summary><ul class="det-afet">${lista.map((x) => `<li><b>${esc(x.p.nome)}</b>: ${esc(x.txt)}</li>`).join("")}</ul></details>`;
+  }
+  function semNiveis() {
+    return '<section class="bloco"><p class="vazio-bloco">Não foi possível carregar os níveis novos. Recarregue a página; se continuar, avise quem cuida do portal.</p></section>';
+  }
+  const avisoPrevia = () => `<div class="aviso-previa" role="note">${ico("relogio")}<div><b>Prévia: o Projetos Transdata ainda segue os papéis de hoje.</b>
+    O que você salva aqui fica guardado e passa a valer na troca. Antes dela, confira em <a href="#conferencia">Conferência da troca</a> quem ganharia ou perderia alguma coisa.</div></div>`;
+  function linhaNivelNovo(p) {
+    if (!AC()) return "";
+    const c = calcAcesso(p);
+    if (!c.nivel) return "";
+    return `<p class="nivel-novo">Nos níveis novos: <b>${esc(nomeNivel(c.nivel))}</b> (${esc(c.origem)})${c.nivel < 5 ? `, alcance ${esc((ALCANCES[c.alcance] || "").toLowerCase())}` : ""}.
+      ${p.super_admin ? "" : `<a href="#acesso-pessoa" data-ap-ir="${p.id}">Ajustar o acesso</a>`}</p>`;
+  }
+
+  // ----- Níveis hierárquicos -----
+  const VIRA = {
+    super_admin: ["Administrador", "Do Projetos Transdata. O super admin do portal é outra coisa (nível 5)."],
+    admin: ["Administrador", "Vale revisar se todas precisam mesmo administrar o sistema."],
+    implantacao: ["Colaborador", "Os módulos de implantação vêm do departamento Implantação."],
+    projetos: ["Colaborador", "Os módulos vêm do departamento Projetos."],
+    gerente_projetos: ["Colaborador", "Gerente de Projetos passa a ser só função nos projetos (Equipe)."],
+    executivo: ["Colaborador", "Executivo de vendas passa a ser só função nos projetos."],
+    leitor: ["Leitor", "Igual a hoje."],
+    user: ["Leitor", "Papel genérico: vale definir o departamento dessas pessoas."],
+    comercial: ["Leitor", "A Visão Comercial vem do departamento Comercial."],
+  };
+  function vistaNiveisNovos() {
+    if (!AC()) return semNiveis();
+    const contas = pessoas().filter((p) => temCs(p) || p.super_admin).map((p) => ({ p, c: calcAcesso(p) }));
+    const escada = [...AC().niveis].sort((a, b) => b.nivel - a.nivel).map((n) => {
+      const quem = contas.filter((x) => x.c.nivel === n.nivel).map((x) => x.p);
+      return `<li class="degrau"><span class="num">${n.nivel}</span><div><b>${esc(n.nome)}</b><span>${esc(n.descricao)}</span></div>
+        <div class="degrau-info"><span>Alcance padrão: ${esc(ALCANCES[n.alcance_padrao].toLowerCase())}${n.nivel === 4 ? ", no sistema dele" : n.nivel === 1 ? ", só leitura" : ""}</span>
+          <span class="quem">${quem.length ? `${quem.length === 1 ? "1 pessoa" : `${quem.length} pessoas`} no Projetos Transdata: ${esc(listaNomes(quem))}` : "Ninguém no Projetos Transdata"}</span></div></li>`;
+    }).join("");
+    const usados = ORDEM_CS.map((r) => [r, pessoas().filter((p) => temCs(p) && p.cs.includes(r)).length]).filter(([r, n]) => n && r !== "integration");
+    const sobra = ORDEM_CS.filter((r) => r !== "integration" && !usados.some(([u]) => u === r));
+    return `<div class="cab-v"><div><h1>Níveis hierárquicos</h1><p>Cinco níveis, os mesmos em todos os sistemas. Cada nível faz tudo o que o de baixo faz e soma alguma coisa. O nível diz quanto a pessoa pode fazer; o departamento diz onde.</p></div></div>
+      ${avisoPrevia()}
+      <section class="bloco" aria-labelledby="t-escada"><div class="bloco-cab"><div class="esp"><h2 id="t-escada">A escada</h2><p>O alcance padrão diz quais registros a pessoa altera. Dá para mudar por pessoa, em Acesso por pessoa.</p></div></div>
+        <ol class="escada">${escada}</ol></section>
+      <section class="bloco" aria-labelledby="t-perg"><div class="bloco-cab"><div class="esp"><h2 id="t-perg">Quatro perguntas, cada uma com a sua resposta</h2><p>Hoje os 15 papéis do Projetos Transdata misturam tudo: Admin e Leitor são nível, Comercial e Projetos são departamento, Gerente de Projetos é função.</p></div></div>
+        <div class="perguntas">
+          <div class="pergunta"><small>Nível</small><b>Quanto ela pode fazer?</b><span>Leitor, Colaborador, Gestor, Administrador ou Super admin. Vem do departamento e pode mudar por pessoa.</span></div>
+          <div class="pergunta"><small>Departamento</small><b>Em que módulos ela trabalha?</b><span>Implantação abre Report IMP, Agenda e Área do Implantador. Comercial abre a Visão Comercial. Veja em <a href="#permissoes">Permissões</a>.</span></div>
+          <div class="pergunta"><small>Função nos projetos</small><b>Em que listas o nome aparece?</b><span>Gerente de Projetos entra na lista do cadastro; técnico ativo na Agenda técnica abre a Área do Implantador. Uma pessoa pode ter várias.</span></div>
+          <div class="pergunta"><small>Alcance</small><b>Quais registros ela altera?</b><span>Só os próprios, os da equipe ou todos. "Da equipe" usa o campo "Responde a" da ficha da pessoa.</span></div>
+        </div></section>
+      <section class="bloco" aria-labelledby="t-vira"><div class="bloco-cab"><div class="esp"><h2 id="t-vira">Como os papéis de hoje entram nos níveis</h2><p>Os papéis do Projetos Transdata e quantas pessoas com acesso têm cada um agora. Quem tinha um papel acima ou abaixo do departamento ficou com um ajuste de nível, para continuar como está.</p></div></div>
+        <div class="rolagem"><table class="cap"><thead><tr><th>Papel de hoje</th><th>Pessoas</th><th>Vira</th><th>Observação</th></tr></thead><tbody>
+          ${usados.map(([r, n]) => `<tr><td>${esc(ROTULO_CS[r])}</td><td>${n}</td><td><span class="nv ${VIRA[r] && VIRA[r][0] === "Administrador" ? "nv-adm" : VIRA[r] && VIRA[r][0] === "Leitor" ? "nv-ler" : "nv-edit"}">${esc(VIRA[r] ? VIRA[r][0] : "Leitor")}</span></td><td>${esc(VIRA[r] ? VIRA[r][1] : "Vira departamento.")}</td></tr>`).join("")}
+          ${sobra.length ? `<tr><td>${esc(sobra.map((r) => ROTULO_CS[r]).join(", "))}</td><td>0</td><td><span class="nv nv-nao">Só departamento</span></td><td>Ninguém usa como papel hoje.</td></tr>` : ""}
+          <tr><td>${esc(ROTULO_CS.integration)}</td><td>—</td><td><span class="nv nv-nao">Fora dos níveis</span></td><td>É conta técnica, não pessoa: continua como está.</td></tr>
+        </tbody></table></div></section>`;
+  }
+
+  // ----- Permissões -----
+  function clicarPerm(modulo, acao, L) {
+    const atual = nivelMin(modulo, acao, true);
+    const novo = atual <= L ? L + 1 : L;
+    const k = `${modulo}|${acao}`;
+    if (novo === nivelMin(modulo, acao, false)) delete estado.permRascunho[k]; else estado.permRascunho[k] = novo;
+  }
+  function vistaPermissoes() {
+    if (!AC()) return semNiveis();
+    const mods = modulosCs();
+    const grupos = [...new Set(mods.map((m) => m.grupo))];
+    const NV = [1, 2, 3];
+    const secoes = AC().secoes.filter((s) => s.sistema === SIS && s.modulo === "projects");
+    const minSecao = secoes.length ? Math.min(...secoes.map((s) => s.nivel_minimo)) : 2;
+    const celula = (m, L) => `<td><div class="acs">${m.acoes.map((ac) => {
+      const min = nivelMin(m.modulo, ac, true), salvo = nivelMin(m.modulo, ac, false);
+      const tem = min <= L, mudou = (salvo <= L) !== tem;
+      const cls = !tem ? "ac-nao" : min === L ? "ac-novo" : "ac-herda";
+      const titulo = tem
+        ? `${min === L ? `${nomeNivel(L)} ganha esta ação` : `Vem do ${nomeNivel(min)}`}. Clique para liberar só a partir de ${nomeNivel(L + 1)}.`
+        : `Clique para liberar a partir de ${nomeNivel(L)}.`;
+      return `<button type="button" class="ac ${cls}${mudou ? " ac-pend" : ""}" data-perm="${m.modulo}|${ac}|${L}" aria-pressed="${tem}" title="${esc(titulo)}">${esc(rotAcao(m, ac))}</button>`;
+    }).join("")}</div></td>`;
+    const tabelas = grupos.map((g) => `<div class="rolagem"><table class="cap matriz"><caption>${esc(g)}</caption>
+      <thead><tr><th>Módulo</th>${NV.map((L) => `<th>${esc(nomeNivel(L))}</th>`).join("")}<th>${esc(nomeNivel(4))}</th></tr></thead>
+      <tbody>${mods.filter((m) => m.grupo === g).map((m) => `<tr><td class="mod-nome">${esc(m.nome)}${m.exige_funcao ? "<small>Só para técnicos ativos na Agenda técnica</small>" : ""}${m.modulo === "projects" ? `<small>Edita as ${secoes.length} seções do cadastro a partir de ${esc(nomeNivel(minSecao))}</small>` : ""}</td>${NV.map((L) => celula(m, L)).join("")}<td class="tudo">Tudo</td></tr>`).join("")}</tbody>
+    </table></div>`).join("");
+
+    const mud = Object.entries(estado.permRascunho);
+    const pend = mud.length ? `<div class="barra-pend" role="region" aria-label="Mudanças não salvas"><div class="barra-txt">
+        <b>${mud.length === 1 ? "1 mudança não salva" : `${mud.length} mudanças não salvas`}</b>
+        <ul>${mud.map(([k, novo]) => { const [mo, ac] = k.split("|"); const m = moduloCs(mo);
+          return `<li>${esc(m.nome)} › ${esc(rotAcao(m, ac))}: a partir de ${esc(nomeNivel(nivelMin(mo, ac, false)))} → a partir de ${esc(nomeNivel(novo))}</li>`; }).join("")}</ul>
+        ${blocoAfetados(afetados({ perm: (m, a) => nivelMin(m, a, true) }))}</div>
+      <div class="barra-botoes"><button type="button" class="btn btn-c" data-acao="descartar-perm">Descartar</button>
+        <button type="button" class="btn btn-p" data-acao="salvar-perm" ${estado.salvandoPerm ? "disabled" : ""}>${estado.salvandoPerm ? "Salvando…" : mud.length === 1 ? "Salvar a mudança" : "Salvar as mudanças"}</button></div></div>` : "";
+
+    const dss = AC().departamentos.filter((x) => x.sistema === SIS);
+    const depsVisiveis = estado.dados.departamentos.filter((d) => d.ativo || dss.some((x) => x.departamento_id === d.id));
+    return `<div class="cab-v"><div><h1>Permissões</h1><p>O que cada nível libera em cada módulo do Projetos Transdata. Cada coluna soma ao que a da esquerda já faz. Clique numa ação para liberar a partir daquele nível, ou de novo para tirar dele; antes de salvar, a tela mostra quem é afetado.</p></div></div>
+      ${avisoPrevia()}
+      <section class="bloco" aria-label="O que cada nível libera">
+        <div class="legenda"><span class="ac ac-novo">Ver</span> ganha neste nível <span class="ac ac-herda">Ver</span> vem do nível abaixo <span class="ac ac-nao">Ver</span> não tem <span class="ac ac-herda ac-pend">Ver</span> mudança não salva</div>
+        ${tabelas}
+        <p class="rod-tab">O Administrador faz tudo no sistema dele, e o super admin faz tudo em todos: por isso não entram na escolha. A Administração deixa de ser módulo do Projetos Transdata e fica aqui.</p>
+        ${pend}
+      </section>
+      <section class="bloco" aria-labelledby="t-deps"><div class="bloco-cab"><div class="esp"><h2 id="t-deps">Departamentos ligam módulos</h2><p>O nível diz quanto; o departamento diz onde. "Só consulta" abre o módulo com o que o Leitor faz, qualquer que seja o nível. Com vários departamentos, a pessoa fica com o nível mais alto e a soma dos módulos.</p></div></div>
+        <div class="perfis">${depsVisiveis.map((d) => cartaoDepSis(d, dss.find((x) => x.departamento_id === d.id))).join("")}</div>
+        <p class="rod-tab">Sem departamento, a pessoa fica como ${esc(nomeNivel((AC().sistemas.find((s) => s.sistema === SIS) || {}).nivel_sem_departamento))}, com ${esc(nomesModulos((AC().sistemas.find((s) => s.sistema === SIS) || {}).modulos_sem_departamento || []))}.</p>
+      </section>`;
+  }
+  const nomesModulos = (lista) => modulosCs().filter((m) => lista.includes(m.modulo)).map((m) => m.nome).join(", ") || "nenhum módulo";
+  function cartaoDepSis(d, ds) {
+    const n = pessoas().filter((p) => deps(p).includes(d.id)).length;
+    if (estado.depSis === d.id) {
+      const r = estado.depSisR;
+      const mods = modulosCs();
+      const novo = { departamento_id: d.id, sistema: SIS, nivel: r.nivel, modulos: r.modulos, modulos_consulta: r.consulta };
+      const outras = AC().departamentos.filter((x) => !(x.departamento_id === d.id && x.sistema === SIS));
+      return `<article class="perfil editando"><form class="dep-form" data-form-dep-sis="${d.id}">
+        <h3>${esc(d.nome)}<small>${n} ${n === 1 ? "pessoa" : "pessoas"}</small></h3>
+        <div class="linha-d"><label for="dsn-${d.id}">Nível</label><select id="dsn-${d.id}" data-dsn>${[1, 2, 3, 4].map((v) => `<option value="${v}" ${r.nivel === v ? "selected" : ""}>${esc(nomeNivel(v))}</option>`).join("")}</select></div>
+        <span class="rot-f">Módulos</span>
+        <div class="marcas">${mods.map((m) => `<label><input type="checkbox" id="dsm-${m.modulo}" data-dsm="${m.modulo}" ${r.modulos.includes(m.modulo) ? "checked" : ""}> ${esc(m.nome)}</label>`).join("")}</div>
+        <span class="rot-f">Só consulta</span>
+        <div class="marcas">${mods.map((m) => `<label><input type="checkbox" id="dsc-${m.modulo}" data-dsc="${m.modulo}" ${r.consulta.includes(m.modulo) ? "checked" : ""} ${r.modulos.includes(m.modulo) ? "disabled" : ""}> ${esc(m.nome)}</label>`).join("")}</div>
+        <div class="afet">${blocoAfetados(afetados({ deps: [...outras, novo] }))}</div>
+        <div class="acoes-p"><button type="submit" class="btn btn-p btn-sm">Salvar</button><button type="button" class="btn btn-c btn-sm" data-acao="cancelar-dep-sis">Cancelar</button></div>
+      </form></article>`;
+    }
+    return `<article class="perfil${d.ativo ? "" : " inativo"}"><h3>${esc(d.nome)}<small>${n} ${n === 1 ? "pessoa" : "pessoas"}${d.ativo ? "" : " · inativo"}</small></h3>
+      ${ds ? `<dl><dt>Nível</dt><dd>${esc(nomeNivel(ds.nivel))}</dd><dt>Módulos</dt><dd>${esc(nomesModulos(ds.modulos))}</dd>${ds.modulos_consulta.length ? `<dt>Só consulta</dt><dd>${esc(nomesModulos(ds.modulos_consulta))}</dd>` : ""}</dl>`
+        : "<p class=\"na\">Sem perfil no Projetos Transdata: quem é só deste departamento fica com o padrão de quem não tem departamento.</p>"}
+      <div class="acoes-p"><button type="button" class="btn btn-c btn-sm" data-dep-sis="${d.id}">Editar</button></div></article>`;
+  }
+  async function salvarPerm() {
+    const mud = Object.entries(estado.permRascunho).map(([k, n]) => { const [modulo, acao] = k.split("|"); return { modulo, acao, nivel_minimo: n }; });
+    if (!mud.length) return;
+    estado.salvandoPerm = true; desenhar();
+    try {
+      await rpc("salvar_permissoes", { p_sistema: SIS, p_mudancas: mud });
+      await recarregar();
+      estado.permRascunho = {};
+      aviso(mud.length === 1 ? "Permissão salva e registrada no histórico." : `${mud.length} permissões salvas e registradas no histórico.`);
+    } catch (e) { aviso(mensagem(e), true); }
+    estado.salvandoPerm = false; desenhar();
+  }
+  async function salvarDepSis() {
+    const id = estado.depSis, r = estado.depSisR;
+    try {
+      await rpc("salvar_departamento_sistema", { p_departamento: id, p_sistema: SIS, p_dados: { nivel: r.nivel, modulos: r.modulos, modulos_consulta: r.consulta } });
+      await recarregar();
+      estado.depSis = null; estado.depSisR = null;
+      aviso(`Departamento ${departamento(id).nome} salvo e registrado no histórico.`);
+    } catch (e) { aviso(mensagem(e), true); }
+    desenhar();
+  }
+
+  // ----- Acesso por pessoa -----
+  const ajustesDe = (p) => AC().ajustes.filter((x) => x.user_id === p.id && x.sistema === SIS);
+  // Os ajustes da pessoa com o que ainda não foi salvo
+  function ajustesComRascunho(p) {
+    const ap = estado.ap;
+    const lista = AC().ajustes.filter((x) => !(x.user_id === p.id && x.sistema === SIS && ap.mud.some((m) => itemAj(m) === itemAj(x))));
+    for (const m of ap.mud) {
+      if (m.remover) continue;
+      lista.push({ user_id: p.id, sistema: SIS, tipo: m.tipo, nivel: m.nivel || null, alcance: m.alcance || null, modulo: m.modulo || null,
+        acao: m.acao || null, efeito: m.efeito || null, vale_ate: ap.prazo || null, motivo: ap.motivo });
+    }
+    return lista;
+  }
+  function trocarPessoaAp(id) {
+    const ap = estado.ap;
+    if (ap.id === id) return;
+    if (ap.mud.length && !confirm("Os ajustes não salvos desta pessoa vão se perder. Continuar?")) return;
+    Object.assign(ap, { id, mud: [], motivo: "", prazo: "", erro: "" });
+  }
+  function clicarAcaoAp(p, modulo, acao) {
+    const ap = estado.ap, k = `acao|${modulo}|${acao}`;
+    const i = ap.mud.findIndex((m) => itemAj(m) === k);
+    if (i >= 0) { ap.mud.splice(i, 1); return; }
+    const salvo = ajustesDe(p).find((x) => itemAj(x) === k && valeHoje(x));
+    if (salvo) { ap.mud.push({ tipo: "acao", modulo, acao, remover: true }); return; }
+    const tem = calcAcesso(p).modulos[modulo].padrao.includes(acao);
+    ap.mud.push({ tipo: "acao", modulo, acao, efeito: tem ? "tirar" : "dar" });
+  }
+  // Nível ou alcance escolhido no seletor: "" = padrão
+  function escolherAp(p, tipo, valor) {
+    const ap = estado.ap, k = `${tipo}||`;
+    ap.mud = ap.mud.filter((m) => itemAj(m) !== k);
+    const salvo = ajustesDe(p).find((x) => itemAj(x) === k && valeHoje(x));
+    const atual = salvo ? String(salvo[tipo]) : "";
+    if (valor === atual) return;
+    if (!valor) ap.mud.push({ tipo, remover: true });
+    else ap.mud.push(tipo === "nivel" ? { tipo, nivel: Number(valor) } : { tipo, alcance: valor });
+  }
+  function textoMud(m) {
+    if (m.tipo === "nivel") return m.remover ? "Nível volta ao padrão" : `Nível: ${nomeNivel(m.nivel)}`;
+    if (m.tipo === "alcance") return m.remover ? "Alcance volta ao padrão" : `Alcance: ${ALCANCES[m.alcance].toLowerCase()}`;
+    const mod = moduloCs(m.modulo), nome = `${mod.nome} › ${rotAcao(mod, m.acao)}`;
+    return m.remover ? `${nome} volta ao padrão` : `${m.efeito === "dar" ? "Ganha" : "Perde"} ${nome}`;
+  }
+  function textoAjuste(x) {
+    if (x.tipo === "nivel") return `Nível ${nomeNivel(x.nivel)}`;
+    if (x.tipo === "alcance") return `Alcance: ${ALCANCES[x.alcance].toLowerCase()}`;
+    const mod = moduloCs(x.modulo);
+    return `${x.efeito === "dar" ? "Ganhou" : "Perdeu"} "${rotAcao(mod, x.acao)}" em ${mod.nome}`;
+  }
+  function vistaAcessoPessoa() {
+    if (!AC()) return semNiveis();
+    const ap = estado.ap;
+    const contaAj = (p) => ajustesDe(p).length;
+    const termo = ap.busca.trim().toLowerCase();
+    const comAj = pessoas().filter((p) => contaAj(p));
+    const base = ap.filtro === "ajustes" && comAj.length ? comAj : pessoas();
+    const lista = base.filter((p) => !termo || `${p.nome} ${p.email}`.toLowerCase().includes(termo));
+    const p = ap.id && pessoas().find((x) => x.id === ap.id);
+    const item = (x) => {
+      const c = calcAcesso(x), n = contaAj(x);
+      const prazo = ajustesDe(x).filter((a) => a.vale_ate && valeHoje(a)).map((a) => a.vale_ate).sort()[0];
+      return `<button type="button" class="ap-item" data-ap-pessoa="${x.id}" ${x.id === ap.id ? 'aria-current="true"' : ""}>
+        <span class="av" style="background:${cor(x.nome)}">${esc(iniciais(x.nome))}</span>
+        <div><b>${esc(x.nome)}</b><span>${esc(x.super_admin ? "Super admin" : c.nivel ? nomeNivel(c.nivel) : "Sem acesso")}${deps(x).length ? ` · ${esc(nomesDeps(x).join(", "))}` : ""}</span>
+        ${n ? `<span>${n === 1 ? "1 ajuste" : `${n} ajustes`}${prazo ? ` · vence em ${dataCurta(prazo)}` : ""}</span>` : ""}</div>${n ? `<em>${n}</em>` : ""}</button>`;
+    };
+    return `<div class="cab-v"><div><h1>Acesso por pessoa</h1><p>O padrão vem do nível e dos departamentos. Aqui você ajusta uma pessoa só: dá ou tira uma ação, abre um módulo fora dos departamentos dela, ou muda o nível e o alcance. Cada ajuste pede um motivo e pode ter prazo.</p></div></div>
+      ${avisoPrevia()}
+      <section class="bloco"><div class="ap-grade">
+        <div class="ap-lista"><div class="ap-busca">
+            <div class="abas" role="tablist"><button type="button" class="aba" role="tab" data-ap-filtro="ajustes" aria-selected="${ap.filtro === "ajustes"}">Com ajustes · ${comAj.length}</button><button type="button" class="aba" role="tab" data-ap-filtro="todas" aria-selected="${ap.filtro !== "ajustes"}">Todas · ${pessoas().length}</button></div>
+            <label class="sr" for="ap-busca">Buscar pessoa</label><input id="ap-busca" type="search" placeholder="Buscar pessoa" value="${esc(ap.busca)}" autocomplete="off"></div>
+          <div class="ap-itens">${lista.length ? lista.map(item).join("") : '<p class="vazio-c">Ninguém com este nome.</p>'}</div>
+          ${ap.filtro === "ajustes" && !comAj.length ? '<p class="rod-tab">Ninguém tem ajuste ainda: aparecem todas.</p>' : ""}</div>
+        <div class="ap-detalhe">${p ? detalheAp(p) : '<p class="vazio-bloco">Escolha uma pessoa na lista para ver e ajustar o acesso dela.</p>'}</div>
+      </div></section>`;
+  }
+  function detalheAp(p) {
+    const ap = estado.ap;
+    const c = calcAcesso(p, { ajustes: ajustesComRascunho(p) });
+    const salvo = calcAcesso(p);
+    const gestor = AC().responde_a[p.id] && pessoas().find((x) => x.id === AC().responde_a[p.id]);
+    const equipe = pessoas().filter((x) => AC().responde_a[x.id] === p.id);
+    const cab = `<div class="ap-cab"><span class="av" style="background:${cor(p.nome)}">${esc(iniciais(p.nome))}</span>
+      <div><h2>${esc(p.nome)}</h2><p>${deps(p).length ? esc(nomesDeps(p).join(" e ")) : "Sem departamento"}${gestor ? ` · responde a ${esc(gestor.nome)}` : ""}${equipe.length ? ` · ${equipe.length === 1 ? "1 pessoa responde" : `${equipe.length} pessoas respondem`} a ${esc(primeiroNome(p))}` : ""}</p></div>
+      <button type="button" class="btn btn-c btn-sm" data-pessoa="${p.id}">Abrir ficha</button></div>`;
+    if (p.super_admin) return `${cab}<p class="aviso-d ok">Super admin: faz tudo em todos os sistemas. Não precisa de ajustes.</p>`;
+    if (!temCs(p)) return `${cab}<p class="aviso-d">Sem acesso ao Projetos Transdata. Dê o acesso na ficha da pessoa ("Abrir ficha"); depois os ajustes passam a valer.</p>`;
+    const k = (tipo) => ajustesComRascunho(p).find((x) => x.user_id === p.id && x.sistema === SIS && x.tipo === tipo && valeHoje(x));
+    const ajN = k("nivel"), ajA = k("alcance");
+    const pendTipo = (tipo) => ap.mud.some((m) => m.tipo === tipo);
+    const admin = c.nivel >= 4;
+    const origemTxt = (m, x) => {
+      const t = [];
+      if (x.origem === "administrador") t.push("Administrador: tudo");
+      else if (x.origem === "departamento") t.push(`Departamento ${nomesDeps(p).filter((nome) => { const d = estado.dados.departamentos.find((y) => y.nome === nome); const ds = d && AC().departamentos.find((y) => y.departamento_id === d.id && y.sistema === SIS); return ds && ds.modulos.includes(m.modulo); }).join(", ") || "da pessoa"}`);
+      else if (x.origem === "consulta") t.push("Só consulta, pelo departamento");
+      else if (x.origem === "sem_funcao") t.push("Abre só para técnico ativo na Agenda técnica");
+      else if (x.origem === "fechado") t.push("Nenhum departamento da pessoa abre");
+      if (x.dadas.length) t.push(`Ajuste: ganhou ${x.dadas.map((a) => rotAcao(m, a)).join(", ")}`);
+      if (x.tiradas.length) t.push(`Ajuste: perdeu ${x.tiradas.map((a) => rotAcao(m, a)).join(", ")}`);
+      return t.join(" · ");
+    };
+    const chip = (m, x, ac) => {
+      const final = x.acoes.includes(ac), padrao = x.padrao.includes(ac);
+      const pend = ap.mud.some((mm) => itemAj(mm) === `acao|${m.modulo}|${ac}`);
+      const cls = x.tiradas.includes(ac) && padrao ? "ac-tirado" : x.dadas.includes(ac) && !padrao ? "ac-dado" : final ? "ac-herda" : "ac-nao";
+      const sinal = cls === "ac-tirado" ? "− " : cls === "ac-dado" ? "+ " : "";
+      const dica = admin ? "O Administrador faz tudo" : final ? "Clique para tirar só desta pessoa" : "Clique para dar só a esta pessoa";
+      return `<button type="button" class="ac ${cls}${pend ? " ac-pend" : ""}" data-ap-acao="${m.modulo}|${ac}" ${admin ? "disabled" : ""} title="${esc(pend ? "Não salvo. Clique para desfazer" : dica)}">${sinal}${esc(rotAcao(m, ac))}</button>`;
+    };
+    const grupos = [...new Set(modulosCs().map((m) => m.grupo))];
+    const tabela = `<div class="rolagem"><table class="cap"><thead><tr><th>Módulo</th><th>O que ${esc(primeiroNome(p))} pode fazer</th><th>De onde vem</th></tr></thead><tbody>
+      ${grupos.map((g) => `<tr class="grupo-t"><td colspan="3">${esc(g)}</td></tr>${modulosCs().filter((m) => m.grupo === g).map((m) => { const x = c.modulos[m.modulo];
+        return `<tr><td class="mod-nome">${esc(m.nome)}</td><td><div class="acs">${m.acoes.map((ac) => chip(m, x, ac)).join("")}</div></td><td class="na-q">${esc(origemTxt(m, x))}</td></tr>`; }).join("")}`).join("")}
+    </tbody></table></div>`;
+
+    // Ajustes salvos (inclusive vencidos), com aviso quando ficaram iguais ao padrão
+    const igualPadrao = (x) => {
+      if (!valeHoje(x)) return false;
+      if (x.tipo === "nivel") return x.nivel === salvo.nivelPadrao;
+      if (x.tipo === "alcance") return x.alcance === (AC().niveis.find((n) => n.nivel === salvo.nivel) || {}).alcance_padrao;
+      const pad = salvo.modulos[x.modulo].padrao.includes(x.acao);
+      return x.efeito === "dar" ? pad : !pad;
+    };
+    const saindo = (x) => ap.mud.some((m) => m.remover && itemAj(m) === itemAj(x));
+    const ajs = ajustesDe(p);
+    const listaAj = ajs.length ? `<ul class="aj-lista">${ajs.map((x) => `<li class="${valeHoje(x) ? "" : "vencido"}${saindo(x) ? " saindo" : ""}">
+        <span class="aj-sinal ${x.tipo !== "acao" ? "nivel" : x.efeito === "dar" ? "mais" : "menos"}" aria-hidden="true">${x.tipo !== "acao" ? "=" : x.efeito === "dar" ? "+" : "−"}</span>
+        <div><b>${esc(textoAjuste(x))}</b><span>Motivo: ${esc(x.motivo)}</span>
+          <span>${x.vale_ate ? (valeHoje(x) ? `Até ${dataCurta(x.vale_ate)}, depois volta sozinho ao padrão` : `Venceu em ${dataCurta(x.vale_ate)}: já não vale`) : "Sem prazo"} · ${x.criado_por ? `por ${esc(x.criado_por)}` : "na troca para os 5 níveis"}, ${data(x.criado_em)}</span>
+          ${igualPadrao(x) ? '<span class="aviso-igual">Ficou igual ao padrão: pode sair.</span>' : ""}${saindo(x) ? '<span class="aviso-igual">Sai ao salvar.</span>' : ""}</div>
+        <button type="button" class="btn btn-c btn-sm" data-desfazer="${esc(itemAj(x))}">${saindo(x) ? "Manter" : "Desfazer"}</button></li>`).join("")}</ul>`
+      : `<p class="na">${esc(primeiroNome(p))} segue o padrão do nível e dos departamentos, sem ajustes.</p>`;
+
+    const criaAlgo = ap.mud.some((m) => !m.remover);
+    const barra = ap.mud.length ? `<div class="barra-pend" role="region" aria-label="Ajustes não salvos"><div class="barra-txt">
+        <b>${ap.mud.length === 1 ? "1 ajuste não salvo" : `${ap.mud.length} ajustes não salvos`}</b>
+        <ul>${ap.mud.map((m) => `<li>${esc(textoMud(m))}</li>`).join("")}</ul>
+        <p>Muda só para ${esc(primeiroNome(p))}; o padrão dos departamentos continua igual.</p>
+        ${ap.erro ? `<div class="erro-d" role="alert">${esc(ap.erro)}</div>` : ""}
+        ${criaAlgo ? `<div class="campos-aj"><div class="campo-f"><label for="ap-motivo">Motivo (obrigatório)</label><textarea id="ap-motivo" rows="2" placeholder="Ex.: cobre a coordenação técnica nas férias de janeiro">${esc(ap.motivo)}</textarea></div>
+          <div class="campo-f"><label for="ap-prazo">Vale até (opcional)</label><input id="ap-prazo" type="date" min="${AC().hoje}" value="${esc(ap.prazo)}"></div></div>` : ""}</div>
+      <div class="barra-botoes"><button type="button" class="btn btn-c" data-acao="descartar-aj">Descartar</button>
+        <button type="button" class="btn btn-p" data-acao="salvar-aj" ${ap.salvando || (criaAlgo && ap.motivo.trim().length < 3) ? "disabled" : ""}>${ap.salvando ? "Salvando…" : ap.mud.length === 1 ? "Salvar o ajuste" : "Salvar os ajustes"}</button></div></div>` : "";
+
+    const padraoNivel = `Padrão: ${nomeNivel(c.nivelPadrao)}${c.origemPadrao ? ` (${c.origemPadrao.replace(/^Departamento /, "")})` : ""}`;
+    const alcPadrao = (AC().niveis.find((n) => n.nivel === c.nivel) || {}).alcance_padrao;
+    return `${cab}
+      <div class="ap-campos">
+        <div class="campo-f"><label for="ap-nivel">Nível no Projetos Transdata</label><select id="ap-nivel" class="${pendTipo("nivel") ? "pend" : ""}">
+          <option value="">${esc(padraoNivel)}</option>${[1, 2, 3, 4].map((v) => `<option value="${v}" ${ajN && ajN.nivel === v ? "selected" : ""}>${esc(nomeNivel(v))} (ajuste)</option>`).join("")}</select></div>
+        <div class="campo-f"><label for="ap-alcance">Alcance</label><select id="ap-alcance" class="${pendTipo("alcance") ? "pend" : ""}" ${admin ? "disabled" : ""}>
+          <option value="">Padrão do ${esc(nomeNivel(c.nivel))}: ${esc((ALCANCES[alcPadrao] || "").toLowerCase())}</option>${Object.entries(ALCANCES).map(([v, r]) => `<option value="${v}" ${ajA && ajA.alcance === v ? "selected" : ""}>${esc(r)} (ajuste)</option>`).join("")}</select>
+          ${c.alcance === "equipe" && !equipe.length ? `<small class="dica-f">Ninguém responde a ${esc(primeiroNome(p))} ainda: "da equipe" vale como "só os próprios". Defina o "Responde a" na ficha de cada pessoa da equipe.</small>` : ""}</div>
+      </div>
+      <div class="legenda"><span class="ac ac-herda">Ver</span> padrão <span class="ac ac-dado">+ Ver</span> dado só para ${esc(primeiroNome(p))} <span class="ac ac-tirado">− Ver</span> tirado só de ${esc(primeiroNome(p))} <span class="ac ac-nao">Ver</span> não tem <span class="ac ac-herda ac-pend">Ver</span> não salvo${admin ? "" : " · Clique numa ação para dar ou tirar."}</div>
+      ${tabela}
+      <div><div class="sub-cab"><h3>Ajustes de ${esc(primeiroNome(p))} no Projetos Transdata</h3>${ajs.some((x) => !saindo(x)) ? '<button type="button" class="btn btn-c btn-sm" data-acao="voltar-padrao">Voltar tudo ao padrão</button>' : ""}</div>${listaAj}</div>
+      ${barra}`;
+  }
+  async function salvarAjustes(p) {
+    const ap = estado.ap;
+    if (!ap.mud.length) return;
+    if (ap.mud.some((m) => !m.remover) && ap.motivo.trim().length < 3) { ap.erro = "Escreva o motivo do ajuste."; desenhar(); $("#ap-motivo")?.focus(); return; }
+    ap.salvando = true; ap.erro = ""; desenhar();
+    try {
+      await rpc("salvar_ajustes", { p_user: p.id, p_sistema: SIS, p_mudancas: ap.mud, p_motivo: ap.motivo.trim() || null, p_vale_ate: ap.prazo || null });
+      const n = ap.mud.length;
+      await recarregar();
+      Object.assign(ap, { mud: [], motivo: "", prazo: "", erro: "", salvando: false });
+      desenhar();
+      aviso(`${p.nome}: ${n === 1 ? "ajuste salvo" : `${n} ajustes salvos`} e registrados no histórico.`);
+    } catch (e) {
+      ap.salvando = false; ap.erro = mensagem(e); desenhar();
+    }
+  }
+
+  // ----- Conferência da troca -----
+  function vistaConferencia() {
+    if (!AC()) return semNiveis();
+    const linhas = estado.comparacao || [];
+    const nomes = [...new Set(linhas.map((l) => l.pessoa_id))];
+    const fora = divergencias();
+    const marca = (v) => (v === "sim" ? '<span class="sim" title="Sim">✓</span>' : v === "não" ? '<span class="nao" title="Não">–</span>' : esc(v));
+    const sentido = (l) => (l.hoje === "não" && l.depois === "sim" ? '<span class="ganha">ganha</span>' : l.hoje === "sim" && l.depois === "não" ? '<span class="perde">perde</span>' : '<span class="muda">muda</span>');
+    const ganham = nomes.filter((n) => linhas.some((l) => l.pessoa_id === n && l.hoje === "não" && l.depois === "sim")).length;
+    const perdem = nomes.filter((n) => linhas.some((l) => l.pessoa_id === n && l.hoje === "sim" && l.depois === "não")).length;
+    return `<div class="cab-v"><div><h1>Conferência da troca</h1><p>Se o Projetos Transdata passasse hoje a seguir os níveis novos, isto mudaria para cada pessoa. O que não aparece aqui continua igual. Ajuste em <a href="#permissoes">Permissões</a> ou em <a href="#acesso-pessoa">Acesso por pessoa</a> até a lista ficar como você quer.</p></div></div>
+      ${fora.length ? `<div class="aviso-d bad" role="alert">A conta da central não bateu com a do banco para ${esc(listaNomes(fora))}. A troca fica parada até isso ser corrigido: avise quem cuida do portal.</div>` : ""}
+      <section class="kpis" aria-label="Resumo">
+        <div class="bloco kpi"><small>Pessoas que mudam</small><b>${nomes.length}</b><span>com acesso ao Projetos Transdata</span></div>
+        <div class="bloco kpi"><small>Ganham alguma coisa</small><b>${ganham}</b><span>passam a ver ou fazer mais</span></div>
+        <div class="bloco kpi"><small>Perdem alguma coisa</small><b>${perdem}</b><span>passam a ver ou fazer menos</span></div>
+      </section>
+      <section class="bloco">${nomes.length ? `<div class="rolagem"><table class="cap"><thead><tr><th>Pessoa</th><th>O quê</th><th>Hoje</th><th>Na troca</th><th></th></tr></thead><tbody>
+        ${nomes.map((n) => { const ls = linhas.filter((l) => l.pessoa_id === n); const pe = pessoas().find((x) => x.id === n);
+          return ls.map((l, i) => `<tr>${i === 0 ? `<td rowspan="${ls.length}" class="conf-pessoa"><b>${esc(ls[0].pessoa)}</b>${pe ? `<span class="na">${esc(pe.email)}</span>` : ""}${pe && !pe.super_admin ? `<a href="#acesso-pessoa" data-ap-ir="${pe.id}">Ajustar</a>` : ""}</td>` : ""}<td>${esc(l.item)}</td><td class="c">${marca(l.hoje)}</td><td class="c">${marca(l.depois)}</td><td>${sentido(l)}</td></tr>`).join(""); }).join("")}
+      </tbody></table></div>` : '<p class="vazio-bloco">Ninguém ganha nem perde nada: a troca pode ser feita sem surpresas.</p>'}
+      <p class="rod-tab">Compara o papel principal de cada pessoa hoje com o nível, os departamentos e os ajustes dela. Contas técnicas (Integração) ficam de fora. Ver projetos continua valendo para todos os projetos do módulo; o alcance limita o que a pessoa altera.</p></section>`;
+  }
+
   // ===== Montagem =====
-  const VISTAS = { geral: vistaGeral, pessoas: vistaPessoas, niveis: vistaNiveis, modulos: vistaModulos, departamentos: vistaDepartamentos, historico: vistaHistorico };
+  const VISTAS = { geral: vistaGeral, pessoas: vistaPessoas, niveis: vistaNiveis, modulos: vistaModulos, departamentos: vistaDepartamentos, historico: vistaHistorico,
+    "niveis-hierarquicos": vistaNiveisNovos, permissoes: vistaPermissoes, "acesso-pessoa": vistaAcessoPessoa, conferencia: vistaConferencia };
   const rota = () => { const h = location.hash.slice(1); return VISTAS[h] ? h : "geral"; };
   function telaAviso(titulo, texto, botao) {
     $("#app").innerHTML = `<div class="aviso-tela"><h1>${esc(titulo)}</h1><p>${esc(texto)}</p>${botao || '<p><a class="btn btn-p" href="/">Voltar ao portal</a></p>'}</div>`;
@@ -633,14 +1136,45 @@
     const foco = document.activeElement && document.activeElement.id;
     const aberta = estado.aberta && pessoas().find((p) => p.id === estado.aberta);
     $("#app").innerHTML = `<div class="central">${lateral(r)}<main class="conteudo">${VISTAS[r]()}</main></div>${aberta ? drawerPessoa(aberta) : ""}`;
-    if (foco === "f-busca") { const b = $("#f-busca"); b.focus(); b.setSelectionRange(b.value.length, b.value.length); }
+    // A tela é redesenhada a cada mudança: o foco volta para o mesmo campo (busca, seletor, caixa de marcar)
+    const el = foco && document.getElementById(foco);
+    if (el) {
+      el.focus();
+      if (el.type === "search" || el.type === "text") el.setSelectionRange(el.value.length, el.value.length);
+    }
   }
 
   // ===== Eventos =====
   document.addEventListener("click", (e) => {
-    const t = e.target.closest("[data-pend],[data-pessoa],[data-acao],[data-aba],[data-nivel],[data-ver-pend],[data-editar-dep],[data-ver-dep]");
+    const t = e.target.closest("[data-pend],[data-pessoa],[data-acao],[data-aba],[data-nivel],[data-ver-pend],[data-editar-dep],[data-ver-dep],"
+      + "[data-perm],[data-dep-sis],[data-ap-pessoa],[data-ap-filtro],[data-ap-acao],[data-desfazer],[data-ap-ir]");
     if (!t || !estado.dados) return;
     const p = estado.aberta && pessoas().find((x) => x.id === estado.aberta);
+    const pAp = estado.ap.id && pessoas().find((x) => x.id === estado.ap.id);
+    // ----- níveis novos -----
+    if (t.dataset.perm) { const [mo, ac, L] = t.dataset.perm.split("|"); clicarPerm(mo, ac, Number(L)); desenhar(); return; }
+    if (t.dataset.depSis) {
+      const ds = AC().departamentos.find((x) => x.departamento_id === t.dataset.depSis && x.sistema === SIS);
+      estado.depSis = t.dataset.depSis;
+      estado.depSisR = { nivel: ds ? ds.nivel : 1, modulos: ds ? [...ds.modulos] : [], consulta: ds ? [...ds.modulos_consulta] : [] };
+      desenhar(); setTimeout(() => $(`#dsn-${t.dataset.depSis}`)?.focus(), 0); return;
+    }
+    if (t.dataset.apPessoa) { trocarPessoaAp(t.dataset.apPessoa); desenhar(); return; }
+    if (t.dataset.apFiltro) { estado.ap.filtro = t.dataset.apFiltro; desenhar(); return; }
+    if (t.dataset.apAcao && pAp) { const [mo, ac] = t.dataset.apAcao.split("|"); clicarAcaoAp(pAp, mo, ac); estado.ap.erro = ""; desenhar(); return; }
+    if (t.dataset.desfazer && pAp) {
+      const ap = estado.ap, k = t.dataset.desfazer, i = ap.mud.findIndex((m) => m.remover && itemAj(m) === k);
+      if (i >= 0) ap.mud.splice(i, 1);
+      else { const [tipo, modulo, acao] = k.split("|"); ap.mud = ap.mud.filter((m) => itemAj(m) !== k); ap.mud.push(tipo === "acao" ? { tipo, modulo, acao, remover: true } : { tipo, remover: true }); }
+      desenhar(); return;
+    }
+    if (t.dataset.apIr) {
+      e.preventDefault();
+      trocarPessoaAp(t.dataset.apIr);
+      if (estado.aberta) fecharPessoa();
+      if (location.hash !== "#acesso-pessoa") location.hash = "acesso-pessoa"; else desenhar();
+      return;
+    }
     if (t.dataset.pend) { estado.pend = estado.pend === t.dataset.pend ? "" : t.dataset.pend; desenhar(); }
     else if (t.dataset.verPend) { estado.pend = t.dataset.verPend; location.hash = "pessoas"; }
     else if (t.dataset.verDep) { Object.assign(estado, { pend: "", departamento: t.dataset.verDep }); location.hash = "pessoas"; }
@@ -670,6 +1204,18 @@
       case "novo-dep": estado.novoDep = true; desenhar(); setTimeout(() => $("#novo-dep-nome")?.focus(), 0); break;
       case "cancelar-novo-dep": estado.novoDep = false; estado.novoDepNome = ""; desenhar(); break;
       case "cancelar-dep": estado.depEditando = null; estado.depRascunho = null; desenhar(); break;
+      case "descartar-perm": estado.permRascunho = {}; desenhar(); break;
+      case "salvar-perm": salvarPerm(); break;
+      case "cancelar-dep-sis": estado.depSis = null; estado.depSisR = null; desenhar(); break;
+      case "descartar-aj": Object.assign(estado.ap, { mud: [], motivo: "", prazo: "", erro: "" }); desenhar(); break;
+      case "salvar-aj": if (pAp) salvarAjustes(pAp); break;
+      case "voltar-padrao":
+        if (pAp) {
+          const ap = estado.ap;
+          ap.mud = ajustesDe(pAp).map((x) => (x.tipo === "acao" ? { tipo: x.tipo, modulo: x.modulo, acao: x.acao, remover: true } : { tipo: x.tipo, remover: true }));
+          desenhar();
+        }
+        break;
     }
   });
   document.addEventListener("keydown", (e) => {
@@ -687,6 +1233,15 @@
   document.addEventListener("input", (e) => {
     const t = e.target;
     if (t.id === "f-busca") { estado.busca = t.value; desenhar(); return; }
+    if (t.id === "ap-busca") { estado.ap.busca = t.value; desenhar(); return; }
+    if (t.id === "ap-motivo") {
+      // sem redesenhar (o texto continua sendo digitado): só libera o botão quando há motivo
+      estado.ap.motivo = t.value;
+      const b = document.querySelector('[data-acao="salvar-aj"]');
+      if (b && !estado.ap.salvando) b.disabled = estado.ap.mud.some((m) => !m.remover) && t.value.trim().length < 3;
+      return;
+    }
+    if (t.id === "ap-prazo") { estado.ap.prazo = t.value; return; }
     if (t.id === "novo-dep-nome") { estado.novoDepNome = t.value; return; }
     if (t.matches("[data-campo-motivo]")) { estado.motivo = t.value; return; }
     if (t.matches("[data-campo-senha]")) { estado.senha.valor = t.value; return; }
@@ -699,6 +1254,27 @@
     if (t.id === "f-dep") { estado.departamento = t.value; desenhar(); return; }
     if (t.id === "f-sis") { estado.sistema = t.value; desenhar(); return; }
     if (t.matches("[data-trocar-senha]")) { estado.senha.trocar = t.checked; return; }
+    // ----- níveis novos -----
+    if (t.id === "ap-nivel" || t.id === "ap-alcance") {
+      const pAp = estado.ap.id && pessoas().find((x) => x.id === estado.ap.id);
+      if (pAp) { escolherAp(pAp, t.id === "ap-nivel" ? "nivel" : "alcance", t.value); estado.ap.erro = ""; desenhar(); }
+      return;
+    }
+    if (t.id === "ap-prazo") { estado.ap.prazo = t.value; return; }
+    if (estado.depSisR && (t.matches("[data-dsn]") || t.dataset.dsm || t.dataset.dsc)) {
+      const r = estado.depSisR;
+      if (t.matches("[data-dsn]")) r.nivel = Number(t.value);
+      else {
+        const campo = t.dataset.dsm ? "modulos" : "consulta", mod = t.dataset.dsm || t.dataset.dsc;
+        const s = new Set(r[campo]);
+        if (t.checked) s.add(mod); else s.delete(mod);
+        r[campo] = modulosCs().map((m) => m.modulo).filter((k) => s.has(k));
+        // aberto por inteiro não fica também na consulta
+        if (campo === "modulos" && t.checked) r.consulta = r.consulta.filter((k) => k !== mod);
+      }
+      desenhar();
+      return;
+    }
     if (t.dataset.depCampo && estado.depRascunho) { estado.depRascunho[t.dataset.depCampo] = t.type === "checkbox" ? t.checked : t.value; return; }
     if (!estado.rascunho) return;
     if (t.dataset.acesso) {
@@ -740,6 +1316,7 @@
     const f = e.target;
     if (f.matches("[data-form-dep]")) { e.preventDefault(); salvarDep(f.dataset.formDep); }
     if (f.matches("[data-form-novo-dep]")) { e.preventDefault(); criarDep(); }
+    if (f.matches("[data-form-dep-sis]")) { e.preventDefault(); salvarDepSis(); }
     if (f.matches("[data-form-senha]")) {
       e.preventDefault();
       const p = estado.aberta && pessoas().find((x) => x.id === estado.aberta);
@@ -751,7 +1328,7 @@
   // ===== Início =====
   async function iniciar() {
     if (DEMO) {
-      estado.dados = demo.dados(); estado.historico = demo.historico; estado.email = "voce@exemplo.com";
+      await recarregar(); estado.email = "voce@exemplo.com";
       $("#topo-quem").innerHTML = '<span class="selo-demo">Demonstração · dados fictícios</span>';
       desenhar();
       return;
@@ -803,6 +1380,68 @@
     let base = { pessoas: pessoasDemo, empresas: E, departamentos: D, papeis_cs: papeis };
     const historico = [{ quando: dias(10), autor: "Você (super admin)", pessoa: "Gustavo Rocha", sistema: "Todos os sistemas", campo: "Acesso", antes: "ativo", depois: "suspenso", motivo: "Saiu da empresa" }];
     const reg = (pessoa, sistema, campo, antes, depois, motivo) => historico.unshift({ quando: new Date().toISOString(), autor: "Você (super admin)", pessoa, sistema, campo, antes, depois, motivo: motivo || null });
+
+    // Níveis novos: o mesmo que a migração 20261215100000 semeia
+    const hojeDemo = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    const diaDemo = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+    const M = (modulo, nome, grupo, ordem, acoes, minimos, extra) => ({ sistema: "cs_flow", modulo, nome, grupo, ordem, acoes, exige_funcao: null, rotulos: {}, minimos, ...(extra || {}) });
+    const MODS = [
+      M("dashboard", "Dashboard", "Projetos", 10, ["view"], [1]),
+      M("projects", "Gestão de Projetos", "Projetos", 20, ["view", "create", "edit", "delete", "move_card"], [1, 2, 2, 2, 2]),
+      M("visao_comercial", "Visão Comercial", "Projetos", 30, ["view"], [1]),
+      M("report_imp", "Report IMP", "Implantação", 40, ["view", "create", "delete"], [1, 2, 2]),
+      M("agenda_solicitacao", "Agenda", "Implantação", 50, ["view", "create", "approve"], [1, 2, 3], { rotulos: { create: "Solicitar visita" } }),
+      M("agenda_calendario", "Agenda técnica", "Implantação", 60, ["view"], [1]),
+      M("agenda_tecnicos", "Cadastro de técnicos", "Implantação", 70, ["edit"], [4], { rotulos: { edit: "Cadastrar técnicos" } }),
+      M("area_implantador", "Área do Implantador", "Implantação", 80, ["view"], [2], { exige_funcao: "implantador", rotulos: { view: "Ver a própria agenda" } }),
+      M("financeiro", "Gestão de Contratos", "Outros módulos", 90, ["view"], [1]),
+      M("suporte", "Suporte Técnico", "Outros módulos", 100, ["view"], [1]),
+      M("acervo", "Acervo Técnico", "Outros módulos", 110, ["view"], [1]),
+      M("grandes_operacoes", "Grandes Operações", "Outros módulos", 120, ["view", "edit"], [4, 4]),
+    ];
+    const PADRAO_DEP = ["dashboard", "projects", "financeiro", "suporte", "acervo"];
+    const MODS_DEP = {
+      Projetos: [["dashboard", "projects", "visao_comercial", "agenda_solicitacao", "agenda_calendario", "financeiro", "suporte", "acervo"], []],
+      "Implantação": [["report_imp", "agenda_calendario", "agenda_tecnicos", "area_implantador"], ["dashboard", "projects", "agenda_solicitacao", "suporte", "acervo"]],
+      Comercial: [["dashboard", "projects", "visao_comercial", "financeiro", "suporte", "acervo"], []],
+      Diretoria: [["dashboard", "projects", "visao_comercial", "financeiro", "suporte", "acervo"], []],
+    };
+    const acessoDemo = {
+      hoje: hojeDemo,
+      niveis: [
+        { nivel: 1, nome: "Leitor", descricao: "Consulta os módulos que o departamento libera. Não cria nem edita.", alcance_padrao: "todos" },
+        { nivel: 2, nome: "Colaborador", descricao: "Cria e edita: projetos, Report IMP, solicitações de agenda, ações da Melhoria Contínua.", alcance_padrao: "proprios" },
+        { nivel: 3, nome: "Gestor", descricao: "Aprova agenda e acompanha o que a equipe dele faz.", alcance_padrao: "equipe" },
+        { nivel: 4, nome: "Administrador", descricao: "Administra um sistema: libera pessoas, muda níveis e permissões e cuida dos ajustes dele.", alcance_padrao: "todos" },
+        { nivel: 5, nome: "Super admin", descricao: "Tudo em todos os sistemas, inclusive a Administração inteira.", alcance_padrao: "todos" },
+      ],
+      sistemas: [{ sistema: "cs_flow", nome: "Projetos Transdata", ordem: 1, nivel_sem_departamento: 1, modulos_sem_departamento: PADRAO_DEP },
+        { sistema: "transmobile", nome: "Projetos Transmobile", ordem: 2, nivel_sem_departamento: null, modulos_sem_departamento: [] },
+        { sistema: "roadmap", nome: "Melhoria Contínua", ordem: 3, nivel_sem_departamento: null, modulos_sem_departamento: [] }],
+      modulos: MODS.map(({ minimos, ...m }) => m),
+      permissoes: MODS.flatMap((m) => m.acoes.map((acao, i) => ({ sistema: "cs_flow", modulo: m.modulo, acao, nivel_minimo: m.minimos[i] }))),
+      secoes: ["Identificação", "Datas", "Frota", "Soluções / Escopo", "Equipamentos", "Integrações", "Acompanhamento", "Anexos", "Status / Kanban"]
+        .map((nome, i) => ({ sistema: "cs_flow", modulo: "projects", secao: `s${i + 1}`, nome, nivel_minimo: 2 })),
+      departamentos: D.map((d) => ({ departamento_id: d.id, sistema: "cs_flow", nivel: d.nome === "Projetos" || d.nome === "Implantação" ? 2 : 1,
+        modulos: (MODS_DEP[d.nome] || [PADRAO_DEP])[0], modulos_consulta: (MODS_DEP[d.nome] || [PADRAO_DEP, []])[1] })),
+      ajustes: [
+        { id: "a1", user_id: "p2", sistema: "cs_flow", tipo: "nivel", nivel: 4, alcance: null, modulo: null, acao: null, efeito: null, motivo: "Troca para os 5 níveis: era Admin no Projetos Transdata.", vale_ate: null, criado_em: dias(0), criado_por: null },
+        { id: "a2", user_id: "p10", sistema: "cs_flow", tipo: "nivel", nivel: 4, alcance: null, modulo: null, acao: null, efeito: null, motivo: "Troca para os 5 níveis: era Admin no Projetos Transdata.", vale_ate: null, criado_em: dias(0), criado_por: null },
+        { id: "a3", user_id: "p4", sistema: "cs_flow", tipo: "acao", nivel: null, alcance: null, modulo: "report_imp", acao: "view", efeito: "dar", motivo: "Acompanha as implantações dos clientes dela.", vale_ate: diaDemo(20), criado_em: dias(3), criado_por: "Você (super admin)" },
+        { id: "a4", user_id: "p3", sistema: "cs_flow", tipo: "acao", nivel: null, alcance: null, modulo: "projects", acao: "delete", efeito: "tirar", motivo: "Pedido da diretoria: projeto só é excluído pela coordenação.", vale_ate: null, criado_em: dias(5), criado_por: "Ana Ribeiro" },
+      ],
+      responde_a: { p3: "p2", p4: "p2" },
+      implantadores: ["p5"],
+      acesso: null,
+    };
+    const comparacaoDemo = [
+      { pessoa_id: "p4", pessoa: "Carla Nunes", item: "Dashboard › Ver", hoje: "não", depois: "sim" },
+      { pessoa_id: "p4", pessoa: "Carla Nunes", item: "Gestão de Projetos › Ver", hoje: "não", depois: "sim" },
+      { pessoa_id: "p4", pessoa: "Carla Nunes", item: "Report IMP › Ver", hoje: "não", depois: "sim" },
+      { pessoa_id: "p3", pessoa: "Bruno Tavares", item: "Gestão de Projetos › Excluir", hoje: "sim", depois: "não" },
+    ];
+    const nomeDemo = (id) => (base.pessoas.find((x) => x.id === id) || {}).nome || null;
+    const nivelDemo = (n) => (acessoDemo.niveis.find((x) => x.nivel === n) || {}).nome;
     return {
       historico,
       dados: () => JSON.parse(JSON.stringify(base)),
@@ -854,6 +1493,46 @@
           if (JSON.stringify(d.perfil) !== JSON.stringify(a.p_dados.perfil)) reg(null, "Portal", `Perfil de ${a.p_dados.nome}`, JSON.stringify(d.perfil), JSON.stringify(a.p_dados.perfil));
           Object.assign(d, { nome: a.p_dados.nome, ativo: a.p_dados.ativo, perfil: a.p_dados.perfil });
           return d.id;
+        }
+        if (fn === "carregar_acesso") return JSON.parse(JSON.stringify(acessoDemo));
+        if (fn === "comparar_cs_flow") return comparacaoDemo.slice();
+        if (fn === "salvar_permissoes") {
+          for (const m of a.p_mudancas) {
+            const p = acessoDemo.permissoes.find((x) => x.modulo === m.modulo && x.acao === m.acao);
+            const mod = acessoDemo.modulos.find((x) => x.modulo === m.modulo);
+            reg(null, "Projetos Transdata", `Permissão · ${mod.nome} › ${(mod.rotulos || {})[m.acao] || ACOES[m.acao]}`, `a partir de ${nivelDemo(p.nivel_minimo)}`, `a partir de ${nivelDemo(m.nivel_minimo)}`);
+            p.nivel_minimo = m.nivel_minimo;
+          }
+          return null;
+        }
+        if (fn === "salvar_departamento_sistema") {
+          const ds = acessoDemo.departamentos.find((x) => x.departamento_id === a.p_departamento);
+          const dep = D.find((x) => x.id === a.p_departamento);
+          const novo = { departamento_id: a.p_departamento, sistema: "cs_flow", nivel: a.p_dados.nivel, modulos: a.p_dados.modulos,
+            modulos_consulta: a.p_dados.modulos_consulta.filter((k) => !a.p_dados.modulos.includes(k)) };
+          if (ds) Object.assign(ds, novo); else acessoDemo.departamentos.push(novo);
+          reg(null, "Projetos Transdata", `Departamento ${dep.nome}`, null, `${nivelDemo(novo.nivel)}, ${novo.modulos.length} módulos`);
+          return null;
+        }
+        if (fn === "salvar_ajustes") {
+          if (a.p_vale_ate && a.p_vale_ate < hojeDemo) throw new Error("O prazo já passou. Escolha uma data a partir de hoje.");
+          for (const m of a.p_mudancas) {
+            const k = `${m.tipo}|${m.modulo || ""}|${m.acao || ""}`;
+            const i = acessoDemo.ajustes.findIndex((x) => x.user_id === a.p_user && `${x.tipo}|${x.modulo || ""}|${x.acao || ""}` === k);
+            if (i >= 0) acessoDemo.ajustes.splice(i, 1);
+            if (m.remover) { reg(nomeDemo(a.p_user), "Projetos Transdata", "Ajuste desfeito", k, "padrão"); continue; }
+            if (!a.p_motivo) throw new Error("Escreva o motivo do ajuste.");
+            acessoDemo.ajustes.unshift({ id: `a${Date.now()}${k}`, user_id: a.p_user, sistema: "cs_flow", tipo: m.tipo, nivel: m.nivel || null, alcance: m.alcance || null,
+              modulo: m.modulo || null, acao: m.acao || null, efeito: m.efeito || null, motivo: a.p_motivo, vale_ate: a.p_vale_ate, criado_em: new Date().toISOString(), criado_por: "Você (super admin)" });
+            reg(nomeDemo(a.p_user), "Projetos Transdata", "Ajuste", "padrão", k, a.p_motivo);
+          }
+          return null;
+        }
+        if (fn === "definir_responde_a") {
+          const antes = acessoDemo.responde_a[a.p_user] || null;
+          if (a.p_gestor) acessoDemo.responde_a[a.p_user] = a.p_gestor; else delete acessoDemo.responde_a[a.p_user];
+          reg(nomeDemo(a.p_user), "Portal", "Responde a", nomeDemo(antes), nomeDemo(a.p_gestor));
+          return null;
         }
         throw new Error("função desconhecida");
       },
