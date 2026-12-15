@@ -74,7 +74,7 @@ Central de permissões de todos os sistemas.
 - **Quem entra:** só o super admin do portal, que fica em `portal.super_admins` (hoje, só luiz.junior).
 - **Quadrante:** o sétimo da tela inicial (`soSuperAdmin: true` no `config.js`). Ele só aparece depois que o banco confirma `portal.eh_super_admin()`.
 - **Decisão do usuário:** a central ajusta os níveis que cada sistema já tem:
-  - CS Flow: `public.user_roles`;
+  - CS Flow: `public.user_roles` até 15/12/2026; desde então, os níveis novos (veja abaixo);
   - Transmobile: `transmobile.user_roles` e `user_module_access`, só para quem já tem cadastro lá;
   - Roadmap: `roadmap.membros`.
 - **Banco:** schema `portal`, criado pela migração `supabase/migrations/20261130180000_portal_central.sql`, que o usuário rodou no SQL Editor.
@@ -96,30 +96,37 @@ Central de permissões de todos os sistemas.
   - Departamentos novos se criam na própria central ("+ Novo departamento").
   - **Uma pessoa pode ter mais de um departamento** (desde 30/11, tabela `portal.pessoa_departamentos`, migração `20261130210000_portal_varios_departamentos.sql`).
     - "Aplicar o perfil dos departamentos" junta os perfis.
-    - No CS Flow, a pessoa fica com todos os papéis dos departamentos.
+    - No CS Flow, desde 15/12 o perfil não entra: vale o nível mais alto dos departamentos e a soma dos módulos (níveis novos).
     - No Transmobile e no Roadmap, fica o nível mais alto entre eles.
     - `portal.pessoas.departamento_id` continua só como o primeiro, para compatibilidade.
   - **Uma pessoa pode trabalhar para mais de uma empresa**, por exemplo a Transdata e a Transmobile (desde 01/12, tabela `portal.pessoa_empresas`, migração `20261201100000_portal_varias_empresas.sql`).
     - No painel, as empresas são etiquetas para marcar.
     - O filtro e as contagens consideram todas as empresas da pessoa.
     - `portal.pessoas.empresa_id` continua só como a primeira, para compatibilidade.
-- **Níveis novos, em prévia** (desde 15/12/2026; proposta "Administração unificada" aprovada em 13/12). Grupo "Níveis novos" no menu da central.
+- **Níveis novos, em vigor** (prévia e troca em 15/12/2026; proposta "Administração unificada" aprovada em 13/12). Grupo "Níveis novos" no menu da central.
   - **Regra:** nível (quanto a pessoa faz) × departamento (em quais módulos) × alcance (quais registros ela altera), mais ajustes por pessoa.
     - 5 níveis: Leitor, Colaborador, Gestor, Administrador e Super admin. Cada nível soma ao de baixo.
     - Alcance: só os próprios, da equipe ou todos. "Da equipe" é a pessoa e quem responde a ela (campo **Responde a** no painel da pessoa, em cadeia).
     - Ajuste: dar ou tirar uma ação, ou mudar o nível ou o alcance de uma pessoa. Pede motivo e pode ter prazo ("vale até"); depois do prazo volta sozinho ao padrão. Tirar vale mais que dar.
-  - **Telas:** Níveis hierárquicos (a escada e o que cada papel de hoje vira), Permissões (o que cada nível libera em cada módulo e os módulos de cada departamento), Acesso por pessoa (ajustes) e Conferência da troca.
-  - **Prévia:** o Projetos Transdata (CS Flow) ainda segue os papéis de hoje (`public.user_roles` e `role_presets`). O que se salva nas telas novas fica guardado e passa a valer na troca (etapa 3), quando `public.get_effective_permissions` passar a ler `portal.permissoes_cs_flow()`. Antes dela, a **Conferência da troca** lista quem ganharia ou perderia alguma coisa.
+  - **Telas:** Níveis hierárquicos (a escada e como os papéis antigos entraram nos níveis), Permissões (o que cada nível libera em cada módulo e os módulos de cada departamento) e Acesso por pessoa (ajustes). A Conferência da troca saiu do menu, mas `#conferencia` ainda abre: compara o papel antigo de cada pessoa com o nível.
+  - **Em vigor (etapa 3, 15/12/2026):** na empresa Transdata, o Projetos Transdata (CS Flow) segue os níveis. O que se salva nas telas novas vale na hora.
+    - `public.get_effective_permissions` lê a conta guardada em `portal.acesso_cs`. Outras empresas do CS Flow e contas só de integração continuam com `role_presets`.
+    - Ver projetos depende só do módulo (Gestão de Projetos ou Visão Comercial). Alterar depende do alcance: todos, os da equipe (`portal.equipe_de`) ou os dele (gerente do projeto).
+    - O papel `admin` do CS Flow acompanha o nível: Administrador (4) ou mais ganha, abaixo perde. O `super_admin` do CS Flow (Gestão Operacional e assistente de IA) é a caixa "Super admin do Projetos Transdata" no painel da pessoa; não muda o nível. Os outros papéis de lá não são mais escolhidos à mão.
+    - "Aplicar o perfil do departamento" não mexe mais no Projetos Transdata: lá o nível vem dos departamentos ao salvar.
+    - No CS Flow, o item Permissões saiu do menu (`/admin/permissoes` traz para esta central) e a tela Usuários libera autocadastro por departamento e mostra o nível de cada pessoa. Equipe, Configurações e Personalização continuam no CS Flow até esta central ter essas telas.
   - **Banco:** migração `supabase/migrations/20261215100000_portal_niveis_permissoes.sql`, aplicada em 15/12 pelo MCP do Supabase.
     - Tabelas: `niveis`, `sistemas`, `modulos`, `permissoes`, `secoes`, `departamento_sistemas` e `ajustes`, e a coluna `pessoas.responde_a`.
     - Funções da central: `carregar_acesso`, `comparar_cs_flow`, `salvar_permissoes`, `salvar_departamento_sistema`, `salvar_ajustes` e `definir_responde_a`. Todas exigem super admin e gravam no histórico.
     - A conta fica em `portal._acesso`. A central refaz a mesma conta no navegador (`calcAcesso` em `central.js`) para mostrar quem é afetado antes de salvar; mudou uma, muda a outra. A Conferência avisa se as duas não batem.
     - Semeado para ninguém mudar na troca: as permissões repetem o que os papéis em uso liberam hoje, e quem é Admin ou Super Admin no CS Flow ganhou um ajuste de nível "Administrador", com o papel antigo no motivo.
     - Em 15/12, a Conferência mostrou 4 pessoas com diferença: 3 só ganham, pelo que o departamento delas abre, e uma conta suspensa sem departamento perde a Visão Comercial. Quem tem dois papéis no CS Flow hoje segue só o papel principal (`get_primary_role`); nos níveis novos vale o departamento mais alto.
+    - A troca: migração `supabase/migrations/20261215170000_portal_niveis_em_vigor.sql` (aqui) e, no CS Flow, `20261215170100_permissoes_pelos_niveis_do_portal.sql` e `20261215173000_permissoes_mais_rapidas.sql`. Todas aplicadas em 15/12.
+    - Conta guardada (`portal.acesso_cs`): `portal._acesso` custa ~1,7 ms e as regras do CS Flow conferem permissão linha a linha. Gatilhos refazem a conta quando mudam ajustes, departamentos, permissões, módulos, super admins e, no CS Flow, cadastro, papéis e técnicos. O cron `portal-niveis-cs` refaz tudo às 00:05 (Brasília), para os prazos dos ajustes; até lá, a leitura refaz na hora a conta de quem tem ajuste vencido.
   - Só o Projetos Transdata tem módulos nos níveis novos por enquanto. O Transmobile e a Melhoria Contínua seguem com os níveis deles.
 - **Teste local:** `node ferramentas/portal-local.mjs` e abrir http://localhost:4173/configuracoes/?demo. O `?demo` só funciona em localhost e usa dados fictícios.
 - **Fases seguintes:**
-  - Etapa 3 da Administração unificada: o CS Flow passa a seguir os níveis novos, depois que o usuário revisar a Conferência da troca. `get_effective_permissions` lê `portal.permissoes_cs_flow()`, o alcance "da equipe" entra em `can_write_project` e no `usePermissions`, e a Administração do CS Flow (/admin/...) redireciona para esta central; o Manual vai para "Ajuda". Na troca, rodar de novo a parte "Nível de cada pessoa" da migração, para quem entrou depois.
+  - Trazer para esta central as telas que ainda ficam no CS Flow (Equipe, Configurações e Personalização) e dar módulos ao Transmobile e à Melhoria Contínua nos níveis novos.
   - Depois: unir contas duplicadas e convidar já com empresa e departamento.
 
 ## Versão no rodapé (desde 01/12/2026)
