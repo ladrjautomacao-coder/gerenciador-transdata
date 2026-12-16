@@ -279,6 +279,8 @@ button.ac:not(:disabled):hover { border-color: var(--brand); }
 .perfil .afet p { margin: 0; }
 .perfil .afet summary { cursor: pointer; color: var(--brand); font-weight: 600; }
 .nivel-novo { padding: 8px 10px; border-radius: 8px; background: var(--tint); color: var(--fg) !important; }
+/* bloco do nível do Projetos Transdata no painel: os filhos seguem o espaçamento da seção */
+#d-cs-nivel-bloco { display: contents; }
 /* Acesso por pessoa */
 .ap-grade { display: grid; grid-template-columns: 300px minmax(0, 1fr); }
 .ap-lista { border-right: 1px solid var(--border); display: grid; align-content: start; }

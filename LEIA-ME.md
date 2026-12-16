@@ -114,6 +114,10 @@ Central de permissões de todos os sistemas.
     - Ver projetos depende só do módulo (Gestão de Projetos ou Visão Comercial). Alterar depende do alcance: todos, os da equipe (`portal.equipe_de`) ou os dele (gerente do projeto).
     - O papel `admin` do CS Flow acompanha o nível: Administrador (4) ou mais ganha, abaixo perde. O `super_admin` do CS Flow (Gestão Operacional e assistente de IA) é a caixa "Super admin do Projetos Transdata" no painel da pessoa; não muda o nível. Os outros papéis de lá não são mais escolhidos à mão.
     - "Aplicar o perfil do departamento" não mexe mais no Projetos Transdata: lá o nível vem dos departamentos ao salvar.
+    - **Nível no painel da pessoa** (16/12/2026, pedido do usuário: "manter o padrão" dos outros sistemas): o Projetos Transdata tem o seletor **Nível** com Leitura (Leitor), Editor (Colaborador) e Administrador. Gestor só aparece para quem já tem.
+      - O seletor mostra o nível que vale hoje e diz de onde vem: do departamento ou escolhido para a pessoa.
+      - Escolher um nível diferente do departamento grava um ajuste de nível (`salvar_ajustes`, motivo "Nível escolhido na ficha da pessoa", sem prazo). Voltar ao nível do departamento desfaz o ajuste. O ajuste aparece também em Acesso por pessoa.
+      - Sem nível escolhido, o nível acompanha os departamentos marcados no painel.
     - No CS Flow, o item Permissões saiu do menu (`/admin/permissoes` traz para esta central) e a tela Usuários libera autocadastro por departamento e mostra o nível de cada pessoa. Equipe, Configurações e Personalização continuam no CS Flow até esta central ter essas telas.
   - **Banco:** migração `supabase/migrations/20261215100000_portal_niveis_permissoes.sql`, aplicada em 15/12 pelo MCP do Supabase.
     - Tabelas: `niveis`, `sistemas`, `modulos`, `permissoes`, `secoes`, `departamento_sistemas` e `ajustes`, e a coluna `pessoas.responde_a`.

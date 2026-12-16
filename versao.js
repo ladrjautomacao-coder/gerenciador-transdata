@@ -1,3 +1,3 @@
 // Versão do portal, carimbada em todo commit pelo gancho .githooks/pre-commit: não edite à mão.
 // numero sobe 1 a cada commit; data = quando o commit foi feito.
-window.PORTAL_VERSAO = { numero: 41, data: "2026-12-15T16:15" };
+window.PORTAL_VERSAO = { numero: 42, data: "2026-12-16T14:32" };

@@ -10,6 +10,9 @@
 //   salvar_permissoes, salvar_departamento_sistema, salvar_ajustes e definir_responde_a. O Projetos Transdata
 //   segue estas regras (portal.acesso_cs): no painel da pessoa, os papéis de lá não são mais escolhidos à mão;
 //   só o "Super admin do Projetos Transdata" (Gestão Operacional e assistente), e o papel "admin" acompanha o nível.
+// - Desde 16/12/2026 o painel da pessoa tem o seletor "Nível" do Projetos Transdata, no mesmo padrão dos outros
+//   sistemas: Leitura (Leitor), Editor (Colaborador) ou Administrador. O que difere do departamento vira um ajuste de
+//   nível da pessoa (salvar_ajustes); voltar ao nível do departamento desfaz o ajuste.
 (function () {
   "use strict";
 
@@ -285,6 +288,8 @@
       tm_acesso: !!p.tm_cadastro, tm: p.tm.includes("admin") ? "admin" : p.tm.includes("user") ? "user" : "", tm_modulos: [...p.tm_modulos],
       rm_acesso: temRm(p), rm: p.rm || "",
       responde_a: (estado.acesso && estado.acesso.responde_a[p.id]) || "",
+      // nível do Projetos Transdata escolhido para a pessoa (ajuste de nível); null = o do departamento
+      cs_nivel: (!p.super_admin && (ajusteNivelCs(p) || {}).nivel) || null,
     };
   }
   // Ligar ou desligar a chave de acesso de um sistema no painel. Ao ligar, já sugere o nível de entrada.
@@ -325,6 +330,11 @@
     if (!r.rm_acesso) { if (o.rm_acesso) d.rm = "nenhum"; }
     else if (r.rm && r.rm !== o.rm) d.rm = r.rm;
     if (estado.acesso && r.responde_a !== o.responde_a) d.responde_a = r.responde_a || null;
+    // o nível escolhido igual ao do departamento não vira ajuste (desfaz o que houver)
+    if (estado.acesso && r.cs_acesso && !p.super_admin && r.cs_nivel !== o.cs_nivel) {
+      const novo = r.cs_nivel === nivelPelosDeps(r.departamentos).nivel ? null : r.cs_nivel;
+      if (novo !== o.cs_nivel) d.cs_nivel = novo;
+    }
     return d;
   }
   // Conta o que a pessoa vê como alteração: dar o acesso já com o nível de entrada é uma só.
@@ -392,7 +402,7 @@
           <div class="linha-d linha-topo"><span id="d-dep-rotulo">Departamentos</span>
             <div class="marcas" role="group" aria-labelledby="d-dep-rotulo">${estado.dados.departamentos.filter((d) => d.ativo || r.departamentos.includes(d.id)).map((d) => `<label><input type="checkbox" data-dep-pessoa="${d.id}" ${r.departamentos.includes(d.id) ? "checked" : ""}> ${esc(d.nome)}</label>`).join("")}</div></div>
           <div class="linha-d"><span></span><button type="button" class="btn btn-c btn-sm" data-acao="aplicar-perfil" ${r.departamentos.length ? "" : "disabled"}>${r.departamentos.length > 1 ? "Aplicar o perfil dos departamentos" : "Aplicar o perfil do departamento"}</button></div>
-          <p>Marque um ou mais. No Projetos Transdata, o nível e os módulos vêm dos departamentos assim que você salva. O perfil preenche abaixo o nível no Transmobile e na Melhoria Contínua (com vários departamentos, o mais alto). Nada muda até você salvar.</p>
+          <p>Marque um ou mais. No Projetos Transdata, os módulos vêm dos departamentos, e o nível também, a menos que você escolha outro abaixo. O perfil preenche abaixo o nível no Transmobile e na Melhoria Contínua (com vários departamentos, o mais alto). Nada muda até você salvar.</p>
           <div class="linha-d"><label for="d-cargo">Cargo</label><input type="text" id="d-cargo" data-campo="cargo" value="${esc(r.cargo)}" placeholder="Ex.: Analista de projetos" autocomplete="off"></div>
           ${estado.acesso ? `<div class="linha-d"><label for="d-resp">Responde a</label>${seletor("d-resp", "responde_a",
             [["", "Ninguém"], ...pessoas().filter((x) => x.id !== p.id && (!x.suspensa_em || x.id === r.responde_a)).map((x) => [x.id, x.nome])], r.responde_a)}</div>
@@ -404,7 +414,7 @@
         ${secaoSenha(p, souEu)}
         <section class="sec-d"><div class="sec-cab"><h3>${ico("onibus")}Projetos Transdata <small>CS Flow</small></h3>${chave("cs", r.cs_acesso, "Projetos Transdata")}</div>
           ${avisoAcesso(p, "cs", "Projetos Transdata", "O acesso lá é retirado, e o sistema mostra o aviso de acesso pendente.")}
-          ${r.cs_acesso ? `${linhaNivelNovo(p) || "<p>O nível vem dos departamentos da pessoa (ou de um ajuste em Acesso por pessoa).</p>"}
+          ${r.cs_acesso ? `${blocoNivelCs(p)}
             ${p.super_admin ? "" : `<div class="marcas"><label><input type="checkbox" data-cs="super_admin" ${r.cs.includes("super_admin") ? "checked" : ""}> Super admin do Projetos Transdata</label></div>
             <p>Abre também a Gestão Operacional e o assistente de IA dos projetos. Não muda o nível.</p>`}
             ${p.cs_cadastro ? "" : "<p>A conta ganha o cadastro no Projetos Transdata, na empresa Transdata.</p>"}`
@@ -501,10 +511,16 @@
     if (falta) { estado.erroDrawer = falta; desenhar(); return; }
     estado.salvando = true; estado.erroDrawer = ""; desenhar();
     try {
-      // "Responde a" é dos níveis novos e tem a função dela; o resto vai junto em salvar_pessoa
-      const { responde_a, ...resto } = d;
+      // "Responde a" e o nível do Projetos Transdata são dos níveis novos e têm as funções deles; o resto vai
+      // junto em salvar_pessoa (primeiro, porque ela dá o acesso e muda os departamentos)
+      const { responde_a, cs_nivel, ...resto } = d;
       if (Object.keys(resto).length) await rpc("salvar_pessoa", { p_user: p.id, p_dados: resto });
       if ("responde_a" in d) await rpc("definir_responde_a", { p_user: p.id, p_gestor: responde_a });
+      if ("cs_nivel" in d) {
+        await rpc("salvar_ajustes", { p_user: p.id, p_sistema: SIS, p_vale_ate: null,
+          p_mudancas: [cs_nivel ? { tipo: "nivel", nivel: cs_nivel } : { tipo: "nivel", remover: true }],
+          p_motivo: cs_nivel ? "Nível escolhido na ficha da pessoa." : null });
+      }
       await recarregar();
       estado.salvando = false;
       fecharPessoa();
@@ -540,7 +556,7 @@
         <div class="rolagem"><table class="cap"><thead><tr><th>Nível</th><th>O que faz</th><th>Alcance padrão</th><th>Pessoas</th></tr></thead><tbody>
           ${[...AC().niveis].sort((a, b) => b.nivel - a.nivel).map((n) => `<tr><td><span class="nv ${n.nivel >= 4 ? "nv-adm" : n.nivel === 1 ? "nv-ler" : "nv-edit"}">${esc(n.nome)}</span></td><td>${esc(n.descricao)}</td><td>${esc((ALCANCES[n.alcance_padrao] || "—").toLowerCase())}</td><td>${contas.filter((x) => x === n.nivel).length}</td></tr>`).join("")}
         </tbody></table></div>
-        <p>O Super admin do Projetos Transdata (Gestão Operacional e assistente de IA) é marcado no painel da pessoa e não muda o nível.</p></div>`;
+        <p>No painel da pessoa dá para escolher o nível dela no Projetos Transdata (Leitura = Leitor, Editor = Colaborador, ou Administrador) e marcar o Super admin do Projetos Transdata (Gestão Operacional e assistente de IA), que não muda o nível.</p></div>`;
     } else if (estado.aba === "cs") {
       const papeis = estado.dados.papeis_cs;
       const nv = papeis.some((x) => x.papel === estado.nivel) ? estado.nivel : (papeis[0] && papeis[0].papel);
@@ -797,6 +813,51 @@
     if (!c.nivel) return "";
     return `<p class="nivel-novo">Nível: <b>${esc(nomeNivel(c.nivel))}</b> (${esc(c.origem)})${c.nivel < 5 ? `, alcance ${esc((ALCANCES[c.alcance] || "").toLowerCase())}` : ""}.
       ${p.super_admin ? "" : `<a href="#acesso-pessoa" data-ap-ir="${p.id}">Ajustar o acesso</a>`}</p>`;
+  }
+
+  // ----- Nível do Projetos Transdata no painel da pessoa (16/12/2026) -----
+  // O mesmo padrão dos outros sistemas: Leitura, Editor ou Administrador. Gestor só aparece para quem já tem.
+  const ROTULO_NIVEL_CS = { 1: "Leitura", 2: "Editor", 3: "Gestor", 4: "Administrador" };
+  // Ajuste de nível que vale hoje (o que o seletor mostra como "escolhido para esta pessoa")
+  const ajusteNivelCs = (p) => (AC() ? AC().ajustes.find((x) => x.user_id === p.id && x.sistema === SIS && x.tipo === "nivel" && valeHoje(x)) : null);
+  // O nível que os departamentos dão (a mesma conta de calcAcesso), com os do rascunho do painel
+  function nivelPelosDeps(ids) {
+    const a = AC();
+    const meus = a.departamentos.filter((x) => x.sistema === SIS && ids.includes(x.departamento_id));
+    if (!meus.length) return { nivel: (a.sistemas.find((s) => s.sistema === SIS) || {}).nivel_sem_departamento || null, nomes: [] };
+    const nivel = Math.max(...meus.map((x) => x.nivel));
+    return { nivel, nomes: ordemDep(meus.filter((x) => x.nivel === nivel).map((x) => x.departamento_id)).map((id) => departamento(id).nome) };
+  }
+  function blocoNivelCs(p) {
+    if (!AC()) return "<p>O nível vem dos departamentos da pessoa (ou de um ajuste em Acesso por pessoa).</p>";
+    if (p.super_admin) return linhaNivelNovo(p);
+    const r = estado.rascunho;
+    const pad = nivelPelosDeps(r.departamentos);
+    const atual = r.cs_nivel || pad.nivel;
+    const opcoes = [...(atual ? [] : [["", "Sem nível"]]),
+      ...[1, 2, 3, 4].filter((v) => v !== 3 || atual === 3).map((v) => [String(v), ROTULO_NIVEL_CS[v]])];
+    const nv = AC().niveis.find((x) => x.nivel === atual);
+    const ajA = AC().ajustes.find((x) => x.user_id === p.id && x.sistema === SIS && x.tipo === "alcance" && valeHoje(x));
+    const alcance = (ajA && ajA.alcance) || (nv && nv.alcance_padrao);
+    const altera = { proprios: "Altera só o que é da própria pessoa.", equipe: "Altera o que é da pessoa e da equipe dela.", todos: "Altera tudo o que vê." };
+    const lista = pad.nomes.join(", ").replace(/, ([^,]*)$/, " e $1");
+    const doDep = pad.nomes.length ? `${pad.nomes.length > 1 ? "dos departamentos" : "do departamento"} ${lista}` : "";
+    const nivelDep = `${doDep ? `o nível ${doDep}` : "o padrão de quem não tem departamento"} (${ROTULO_NIVEL_CS[pad.nivel] || "sem nível"})`;
+    const aj = ajusteNivelCs(p);
+    let origem;
+    if (!r.cs_nivel) origem = doDep ? `Vem ${doDep}.` : "Padrão de quem não tem departamento.";
+    else if (r.cs_nivel === pad.nivel) origem = `Escolhido para esta pessoa; é igual a${nivelDep}.`;
+    else if (aj && aj.nivel === r.cs_nivel && aj.vale_ate) origem = `Escolhido para esta pessoa até ${dataCurta(aj.vale_ate)}; depois volta a${nivelDep}.`;
+    else origem = `Escolhido para esta pessoa, no lugar d${nivelDep}.`;
+    return `<div id="d-cs-nivel-bloco">
+      <div class="linha-d"><label for="d-cs-nivel">Nível</label>${seletor("d-cs-nivel", "", opcoes, atual ? String(atual) : "", "data-cs-nivel")}</div>
+      ${nv ? `<p><b>Nível ${esc(nv.nome)}.</b> ${esc(nv.descricao)}${atual > 1 && atual < 4 && altera[alcance] ? ` ${altera[alcance]}` : ""}</p>` : ""}
+      <p>${esc(origem)} <a href="#acesso-pessoa" data-ap-ir="${p.id}">Alcance, módulos e ações</a></p></div>`;
+  }
+  // Redesenha só o bloco do nível (sem perder a rolagem do painel)
+  function trocarBlocoNivelCs(p) {
+    const el = document.getElementById("d-cs-nivel-bloco");
+    if (el) el.outerHTML = blocoNivelCs(p);
   }
 
   // ----- Níveis hierárquicos -----
@@ -1306,7 +1367,12 @@
       document.querySelector(`[data-acesso="${t.dataset.acesso}"]`)?.focus();
       return;
     }
-    if (t.dataset.campo && t.tagName === "SELECT") {
+    if (t.id === "d-cs-nivel") {
+      // o nível igual ao dos departamentos é "seguir o departamento" (sem ajuste)
+      const p = pessoas().find((x) => x.id === estado.aberta), v = Number(t.value) || null;
+      estado.rascunho.cs_nivel = v && v !== nivelPelosDeps(estado.rascunho.departamentos).nivel ? v : null;
+      if (p) { trocarBlocoNivelCs(p); document.getElementById("d-cs-nivel")?.focus(); }
+    } else if (t.dataset.campo && t.tagName === "SELECT") {
       estado.rascunho[t.dataset.campo] = t.value;
     } else if (t.dataset.empPessoa) {
       const s = new Set(estado.rascunho.empresas);
@@ -1321,6 +1387,9 @@
         b.disabled = !s.size;
         b.textContent = s.size > 1 ? "Aplicar o perfil dos departamentos" : "Aplicar o perfil do departamento";
       }
+      // o nível do Projetos Transdata acompanha os departamentos (quando não foi escolhido outro)
+      const p = pessoas().find((x) => x.id === estado.aberta);
+      if (p) trocarBlocoNivelCs(p);
     } else if (t.dataset.cs) {
       // Só o "Super admin do Projetos Transdata" é escolhido aqui; os outros papéis da conta ficam como estão
       const s = new Set(estado.rascunho.cs);
