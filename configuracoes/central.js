@@ -16,6 +16,9 @@
 // - Quatro níveis desde 17/12/2026 (migração portal_quatro_niveis): 1 Leitura, 2 Editor, 4 Administrador e
 //   5 Super admin. O Gestor (3) saiu sem ninguém nele, e aprovar a agenda passou para o Administrador. Os números
 //   ficaram; a central tira de portal.niveis os níveis que se escolhem (niveisEscolha).
+// - Super admin em todos os sistemas (17/12/2026, migração portal_super_admin_em_todos): no Transmobile e na
+//   Melhoria Contínua ele aparece como o nível de cima (é Administrador lá, com todos os módulos). No painel, as
+//   chaves e os níveis dele ficam travados; o banco recusa baixar (salvar_pessoa) e dá tudo a quem vira super admin.
 // - Transmobile também em três níveis (16/12/2026): Leitura (papel "leitor", novo, só consulta), Editor ("user") e
 //   Administrador ("admin"). A trava de leitura fica no banco do Transmobile (06_nivel_leitura.sql, no repositório dele).
 (function () {
@@ -184,13 +187,17 @@
     if (!p.cs.length) return '<span class="nv nv-nao">Sem papel</span>';
     return p.cs.map((r) => `<span class="nv ${r === "super_admin" || r === "admin" ? "nv-adm" : r === "user" || r === "leitor" ? "nv-ler" : "nv-edit"}">${esc(ROTULO_CS[r] || r)}</span>`).join("");
   }
+  // O Super admin do portal é o nível mais alto em todos os sistemas (17/12/2026): lá ele é Administrador
+  const NV_SUPER = '<span class="nv nv-adm">Super admin</span>';
+  const textoSuperSistema = (extra) => `Tudo em todos os sistemas: é o Super admin do portal. Aqui é sempre Administrador${extra}, e esse nível não muda por pessoa.`;
   function nvTm(p) {
     if (!p.tm_cadastro) return '<span class="nv nv-nao">Sem acesso</span>';
     const nivel = nivelTm(p);
-    return (nivel ? `<span class="nv ${nivel === "admin" ? "nv-adm" : nivel === "user" ? "nv-edit" : "nv-ler"}">${ROTULO_TM[nivel]}</span>` : '<span class="nv nv-nao">Sem nível</span>')
+    return (p.super_admin ? NV_SUPER : nivel ? `<span class="nv ${nivel === "admin" ? "nv-adm" : nivel === "user" ? "nv-edit" : "nv-ler"}">${ROTULO_TM[nivel]}</span>` : '<span class="nv nv-nao">Sem nível</span>')
       + `<span class="na">${p.tm_modulos.length} de ${TM_MODULOS.length} módulos</span>`;
   }
   function nvRm(p) {
+    if (p.super_admin && p.rm) return NV_SUPER;
     if (!p.rm) return p.sem_roadmap ? '<span class="nv nv-nao">Sem acesso</span>' : '<span class="nv nv-livre">Ainda não entrou</span>';
     return `<span class="nv ${p.rm === "admin" ? "nv-adm" : p.rm === "editor" ? "nv-edit" : "nv-ler"}">${ROTULO_RM[p.rm]}</span>`;
   }
@@ -310,6 +317,11 @@
     const r = estado.rascunho, o = estado.original;
     r[`${sis}_acesso`] = ligado;
     if (!ligado) return;
+    // o super admin entra como Administrador, com todos os módulos (a trava de salvar_pessoa não aceita menos)
+    if (p.super_admin) {
+      if (sis === "tm") { r.tm = "admin"; r.tm_modulos = [...TODOS_TM]; }
+      if (sis === "rm") r.rm = "admin";
+    }
     if (sis === "cs" && !r.cs.length) r.cs = o.cs.length ? [...o.cs] : ["leitor"];
     if (sis === "tm") {
       if (!r.tm) r.tm = o.tm || "user";
@@ -365,9 +377,10 @@
     const rm = maior("roadmap", NIVEL_RM);
     const feito = [];
     const r = estado.rascunho;
-    // o perfil só preenche o nível dos sistemas em que a chave está ligada; não dá nem tira acesso
-    if (tm && r.tm_acesso) { r.tm = tm; feito.push(`Transmobile: ${ROTULO_TM[tm]}`); }
-    if (rm && r.rm_acesso) { r.rm = rm; feito.push(`Melhoria Contínua: ${ROTULO_RM[rm]}`); }
+    // o perfil só preenche o nível dos sistemas em que a chave está ligada; não dá nem tira acesso.
+    // O super admin fica Administrador em todos os sistemas: o perfil não baixa o nível dele.
+    if (tm && r.tm_acesso && !p.super_admin) { r.tm = tm; feito.push(`Transmobile: ${ROTULO_TM[tm]}`); }
+    if (rm && r.rm_acesso && !p.super_admin) { r.rm = rm; feito.push(`Melhoria Contínua: ${ROTULO_RM[rm]}`); }
     desenhar();
     const nomes = lista.map((d) => d.nome).join(" + ");
     aviso(feito.length ? `Perfil de ${nomes} no formulário (${feito.join("; ")}). Confira e salve.` : `O perfil de ${nomes} não muda nada nesta conta.`);
@@ -378,9 +391,12 @@
   // "no Projetos Transdata", mas "na Melhoria Contínua"
   const feminino = (sistema) => sistema === "Melhoria Contínua";
   // Chave "Com acesso / Sem acesso" de cada sistema
-  function chave(sis, ligado, sistema) {
-    return `<label class="chave"><input type="checkbox" role="switch" data-acesso="${sis}" ${ligado ? "checked" : ""} aria-label="Acesso ${feminino(sistema) ? "à" : "ao"} ${sistema}"><span class="trilho" aria-hidden="true"></span><span class="txt">${ligado ? "Com acesso" : "Sem acesso"}</span></label>`;
+  // (travada: o super admin tem acesso a todos os sistemas e a chave não desliga)
+  function chave(sis, ligado, sistema, travada) {
+    return `<label class="chave"${travada ? ' title="O Super admin do portal tem acesso a todos os sistemas"' : ""}><input type="checkbox" role="switch" data-acesso="${sis}" ${ligado ? "checked" : ""} ${travada ? "disabled" : ""} aria-label="Acesso ${feminino(sistema) ? "à" : "ao"} ${sistema}"><span class="trilho" aria-hidden="true"></span><span class="txt">${ligado ? "Com acesso" : "Sem acesso"}</span></label>`;
   }
+  // No painel do super admin, no lugar do seletor de nível do Transmobile e da Melhoria Contínua
+  const linhaSuperSistema = (sistema, extra) => `<p class="nivel-novo">Nível: <b>Super admin</b> (do portal). ${feminino(sistema) ? "Na" : "No"} ${sistema} ele é Administrador${extra || ""}, e o nível não muda por aqui enquanto for super admin.</p>`;
   // O que acontece ao salvar, quando a chave mudou
   function avisoAcesso(p, sis, sistema, perde) {
     const ligado = estado.rascunho[`${sis}_acesso`];
@@ -422,10 +438,10 @@
           <p>O gestor da pessoa. Nos níveis novos, quem tem o alcance "da equipe" altera também o que é de quem responde a ele.</p>` : ""}
         </section>
         <section class="sec-d"><h3>${ico("engrenagem")}Portal</h3>
-          <p>${p.super_admin ? "Super admin: vê esta central e todos os quadrantes." : "Usuário: vê os quadrantes do portal e entra nos sistemas com o nível de cada um."}</p>
+          <p>${p.super_admin ? "Super admin: vê esta central e todos os quadrantes, e é o nível mais alto em todos os sistemas." :"Usuário: vê os quadrantes do portal e entra nos sistemas com o nível de cada um."}</p>
         </section>
         ${secaoSenha(p, souEu)}
-        <section class="sec-d"><div class="sec-cab"><h3>${ico("onibus")}Projetos Transdata <small>CS Flow</small></h3>${chave("cs", r.cs_acesso, "Projetos Transdata")}</div>
+        <section class="sec-d"><div class="sec-cab"><h3>${ico("onibus")}Projetos Transdata <small>CS Flow</small></h3>${chave("cs", r.cs_acesso, "Projetos Transdata", p.super_admin && estado.original.cs_acesso)}</div>
           ${avisoAcesso(p, "cs", "Projetos Transdata", "O acesso lá é retirado, e o sistema mostra o aviso de acesso pendente.")}
           ${r.cs_acesso ? `${blocoNivelCs(p)}
             ${p.super_admin ? "" : `<div class="marcas"><label><input type="checkbox" data-cs="super_admin" ${r.cs.includes("super_admin") ? "checked" : ""}> Super admin do Projetos Transdata</label></div>
@@ -433,16 +449,18 @@
             ${p.cs_cadastro ? "" : "<p>A conta ganha o cadastro no Projetos Transdata, na empresa Transdata.</p>"}`
             : `<p>${p.cs_cadastro ? "Sem acesso: ao abrir o Projetos Transdata, a pessoa vê o aviso de acesso pendente." : "Sem acesso: esta conta ainda não tem cadastro no Projetos Transdata."} Ligue a chave para liberar.</p>`}
         </section>
-        <section class="sec-d"><div class="sec-cab"><h3>${ico("satelite")}Projetos Transmobile</h3>${chave("tm", r.tm_acesso, "Projetos Transmobile")}</div>
+        <section class="sec-d"><div class="sec-cab"><h3>${ico("satelite")}Projetos Transmobile</h3>${chave("tm", r.tm_acesso, "Projetos Transmobile", p.super_admin && estado.original.tm_acesso)}</div>
           ${avisoAcesso(p, "tm", "Projetos Transmobile", "O nível e os módulos liberados lá são apagados.")}
-          ${r.tm_acesso ? `<div class="linha-d"><label for="d-tm">Nível</label>${seletor("d-tm", "tm", [...(r.tm ? [] : [["", "Sem nível"]]), ...Object.entries(ROTULO_TM)], r.tm)}</div>
+          ${r.tm_acesso && p.super_admin ? linhaSuperSistema("Projetos Transmobile", `, com ${r.tm_modulos.length === TM_MODULOS.length ? "todos os módulos" : `${r.tm_modulos.length} de ${TM_MODULOS.length} módulos`}`)
+          : r.tm_acesso ? `<div class="linha-d"><label for="d-tm">Nível</label>${seletor("d-tm", "tm", [...(r.tm ? [] : [["", "Sem nível"]]), ...Object.entries(ROTULO_TM)], r.tm)}</div>
             <p id="d-tm-desc">${textoNivelTm(r.tm)}</p>
             <div class="marcas" role="group" aria-label="Módulos do Transmobile">${TM_MODULOS.map(([k, rot]) => `<label><input type="checkbox" data-tm-mod="${k}" ${r.tm_modulos.includes(k) ? "checked" : ""}> ${rot}</label>`).join("")}</div>`
             : "<p>Sem acesso ao Projetos Transmobile. Ligue a chave para liberar: a pessoa entra como Editor, com os módulos que você marcar.</p>"}
         </section>
-        <section class="sec-d"><div class="sec-cab"><h3>${ico("rota")}Melhoria Contínua <small>Roadmap</small></h3>${chave("rm", r.rm_acesso, "Melhoria Contínua")}</div>
+        <section class="sec-d"><div class="sec-cab"><h3>${ico("rota")}Melhoria Contínua <small>Roadmap</small></h3>${chave("rm", r.rm_acesso, "Melhoria Contínua", p.super_admin && estado.original.rm_acesso)}</div>
           ${avisoAcesso(p, "rm", "Melhoria Contínua", "O acesso livre deixa de valer para esta conta.")}
-          ${r.rm_acesso ? `<div class="linha-d"><label for="d-rm">Nível</label>${seletor("d-rm", "rm", [...(r.rm ? [] : [["", "Ainda não entrou (vira editor ao entrar)"]]), ["leitor", "Leitura"], ["editor", "Editor"], ["admin", "Administrador"]], r.rm)}</div>
+          ${r.rm_acesso && p.super_admin ? linhaSuperSistema("Melhoria Contínua")
+          : r.rm_acesso ? `<div class="linha-d"><label for="d-rm">Nível</label>${seletor("d-rm", "rm", [...(r.rm ? [] : [["", "Ainda não entrou (vira editor ao entrar)"]]), ["leitor", "Leitura"], ["editor", "Editor"], ["admin", "Administrador"]], r.rm)}</div>
             <p>O acesso é livre: quem entra pela primeira vez vira editor. Aqui você ajusta o nível ou tira o acesso.</p>`
             : "<p>Sem acesso: o acesso livre não vale para esta conta. Ligue a chave para liberar de novo.</p>"}
         </section>
@@ -585,23 +603,26 @@
             ${CS_MODULOS.map(([k, rot, acoes]) => `<tr><td>${rot}</td>${Object.keys(ACOES).map((a) => `<td class="c">${acoes.includes(a) ? (liberado(k, a) ? '<span class="sim" title="Liberado">✓</span>' : '<span class="nao" title="Bloqueado">–</span>') : ""}</td>`).join("")}</tr>`).join("")}
           </tbody></table></div></div></div>`;
     } else if (estado.aba === "tm") {
-      const c = (n) => ps.filter((p) => p.tm_cadastro && nivelTm(p) === n).length;
-      corpo = `<div class="detalhe-nv"><h3>Três níveis e seis módulos</h3><p>No Transmobile o nível diz o quanto a pessoa faz (só consulta, cria e edita, ou administra) e, à parte, quais módulos ela abre.</p>
+      // O Super admin do portal conta à parte: aqui ele é Administrador, mas aparece no degrau de cima
+      const c = (n) => ps.filter((p) => p.tm_cadastro && !p.super_admin && nivelTm(p) === n).length;
+      corpo = `<div class="detalhe-nv"><h3>Quatro níveis e seis módulos</h3><p>No Transmobile o nível diz o quanto a pessoa faz (só consulta, cria e edita, administra, ou tudo em todos os sistemas) e, à parte, quais módulos ela abre.</p>
         <div class="rolagem"><table class="cap"><thead><tr><th>Nível</th><th>O que faz</th><th>Pessoas</th></tr></thead><tbody>
+          <tr><td>${NV_SUPER}</td><td>${esc(textoSuperSistema(", com os seis módulos"))}</td><td>${ps.filter((p) => p.super_admin && p.tm_cadastro).length}</td></tr>
           <tr><td><span class="nv nv-adm">Administrador</span></td><td>Tudo, inclusive aprovar, bloquear e excluir acessos do Transmobile.</td><td>${c("admin")}</td></tr>
           <tr><td><span class="nv nv-edit">Editor</span></td><td>Cria e edita nos módulos liberados para ele.</td><td>${c("user")}</td></tr>
           <tr><td><span class="nv nv-ler">Leitura</span></td><td>Consulta os módulos liberados para ele, sem criar, editar nem excluir.</td><td>${c("leitor")}</td></tr>
         </tbody></table></div><div class="tags">${TM_MODULOS.map(([, m]) => `<span class="tag">${m}</span>`).join("")}</div></div>`;
     } else if (estado.aba === "rm") {
-      const c = (n) => ps.filter((p) => p.rm === n).length;
-      corpo = `<div class="detalhe-nv"><h3>Três níveis</h3><div class="rolagem"><table class="cap"><thead><tr><th>Nível</th><th>O que faz</th><th>Pessoas</th></tr></thead><tbody>
+      const c = (n) => ps.filter((p) => p.rm === n && !p.super_admin).length;
+      corpo = `<div class="detalhe-nv"><h3>Quatro níveis</h3><div class="rolagem"><table class="cap"><thead><tr><th>Nível</th><th>O que faz</th><th>Pessoas</th></tr></thead><tbody>
+        <tr><td>${NV_SUPER}</td><td>${esc(textoSuperSistema(""))}</td><td>${ps.filter((p) => p.super_admin && p.rm).length}</td></tr>
         <tr><td><span class="nv nv-adm">Administrador</span></td><td>Tudo, inclusive excluir objetivos e liberar acessos.</td><td>${c("admin")}</td></tr>
         <tr><td><span class="nv nv-edit">Editor</span></td><td>Cria e edita objetivos e ações e marca o andamento.</td><td>${c("editor")}</td></tr>
         <tr><td><span class="nv nv-ler">Leitura</span></td><td>Só consulta.</td><td>${c("leitor")}</td></tr>
       </tbody></table></div><p>Acesso livre: quem entra pela primeira vez vira editor. Quem estiver "Sem acesso" na central não entra (${ps.filter((p) => !temRm(p)).length} hoje).</p></div>`;
     } else {
       corpo = `<div class="detalhe-nv"><h3>Níveis do portal</h3><div class="rolagem"><table class="cap"><thead><tr><th>Nível</th><th>O que faz</th><th>Pessoas</th></tr></thead><tbody>
-        <tr><td><span class="nv nv-adm">Super admin</span></td><td>Vê o quadrante "Configurações e ajustes", muda qualquer nível e suspende e reativa contas.</td><td>${ps.filter((p) => p.super_admin).length}</td></tr>
+        <tr><td><span class="nv nv-adm">Super admin</span></td><td>Tudo em todos os sistemas: vê o quadrante "Configurações e ajustes", muda qualquer nível, suspende e reativa contas, e é o nível mais alto no Projetos Transdata, no Transmobile e na Melhoria Contínua.</td><td>${ps.filter((p) => p.super_admin).length}</td></tr>
         <tr><td><span class="nv nv-ler">Usuário</span></td><td>Vê os quadrantes do portal e entra nos sistemas com o nível de cada um. Os relatórios continuam abertos para todos.</td><td>${ps.filter((p) => !p.super_admin).length}</td></tr>
       </tbody></table></div><p>Os perfis por departamento ficam em <a href="#departamentos">Departamentos e perfis</a>.</p></div>`;
     }
@@ -614,8 +635,8 @@
     const ps = pessoas();
     const mods = [
       ["onibus", "Projetos Transdata", "Sistema · CS Flow · /transdata/", "Segue os níveis do portal desde 15/12/2026: módulos pelo departamento, alcance e ajustes por pessoa.", ["Projetos", "Dashboard", "Financeiro", "Implantação", "Visão comercial", "Acervo", "Suporte", "Agenda", "Relatório de implantação", "Área do implantador", "Manual", "Administração"], `${ps.filter(temCs).length} pessoas com acesso`],
-      ["satelite", "Projetos Transmobile", "Sistema · /transmobile/", "Níveis próprios: administrador, editor e leitura, mais os módulos liberados.", TM_MODULOS.map(([, m]) => m), `${ps.filter((p) => p.tm_cadastro).length} pessoas com cadastro`],
-      ["rota", "Melhoria Contínua", "Sistema · Roadmap · /roadmap/", "Níveis próprios: administrador, editor e leitura. Acesso livre.", ["Planos", "Objetivos e ações", "Lista de ações", "Acessos"], `${ps.filter((p) => p.rm).length} pessoas já entraram`],
+      ["satelite", "Projetos Transmobile", "Sistema · /transmobile/", "Leitura, Editor e Administrador, mais o Super admin do portal; e os módulos liberados para cada pessoa.", TM_MODULOS.map(([, m]) => m), `${ps.filter((p) => p.tm_cadastro).length} pessoas com cadastro`],
+      ["rota", "Melhoria Contínua", "Sistema · Roadmap · /roadmap/", "Leitura, Editor e Administrador, mais o Super admin do portal. Acesso livre.", ["Planos", "Objetivos e ações", "Lista de ações", "Acessos"], `${ps.filter((p) => p.rm).length} pessoas já entraram`],
       ["cifrao", "Gestão de Contratos", "Relatório · Looker Studio", "Sem níveis: o acesso ao relatório é controlado no Google.", ["Link externo"], "Visível para todos"],
       ["ferramenta", "Assistência Técnica", "Relatório · Looker Studio", "Sem níveis: o acesso ao relatório é controlado no Google.", ["Link externo"], "Visível para todos"],
       ["caixa", "Estoques", "Relatório · Looker Studio", "Sem níveis: o acesso ao relatório é controlado no Google.", ["Link externo"], "Visível para todos"],
@@ -836,7 +857,7 @@
     if (!AC()) return "";
     const c = calcAcesso(p);
     if (!c.nivel) return "";
-    return `<p class="nivel-novo">Nível: <b>${esc(nomeNivel(c.nivel))}</b> (${esc(c.origem)})${c.nivel < 5 ? `, alcance ${esc((ALCANCES[c.alcance] || "").toLowerCase())}` : ""}.
+    return `<p class="nivel-novo">Nível: <b>${esc(nomeNivel(c.nivel))}</b> (${esc(p.super_admin ? "do portal" : c.origem)})${c.nivel < 5 ? `, alcance ${esc((ALCANCES[c.alcance] || "").toLowerCase())}` : ""}.${p.super_admin ? " No Projetos Transdata ele faz tudo, e o nível não muda por aqui enquanto for super admin." : ""}
       ${p.super_admin ? "" : `<a href="#acesso-pessoa" data-ap-ir="${p.id}">Ajustar o acesso</a>`}</p>`;
   }
 
