@@ -128,6 +128,9 @@ Central de permissões de todos os sistemas.
     - A troca: migração `supabase/migrations/20261215170000_portal_niveis_em_vigor.sql` (aqui) e, no CS Flow, `20261215170100_permissoes_pelos_niveis_do_portal.sql` e `20261215173000_permissoes_mais_rapidas.sql`. Todas aplicadas em 15/12.
     - Conta guardada (`portal.acesso_cs`): `portal._acesso` custa ~1,7 ms e as regras do CS Flow conferem permissão linha a linha. Gatilhos refazem a conta quando mudam ajustes, departamentos, permissões, módulos, super admins e, no CS Flow, cadastro, papéis e técnicos. O cron `portal-niveis-cs` refaz tudo às 00:05 (Brasília), para os prazos dos ajustes; até lá, a leitura refaz na hora a conta de quem tem ajuste vencido.
   - Só o Projetos Transdata tem módulos nos níveis novos por enquanto. O Transmobile e a Melhoria Contínua seguem com os níveis deles.
+  - **Transmobile em três níveis** (16/12/2026, o mesmo padrão dos outros sistemas no painel da pessoa): Leitura (papel `leitor`, novo), Editor (`user`, como antes) e Administrador (`admin`).
+    - Quem só tem `leitor` só consulta: a trava fica no banco do Transmobile (`supabase/portal-transdata/06_nivel_leitura.sql` no repositório dele, migração `transmobile_nivel_leitura`), e o app esconde os botões de gravar.
+    - Aqui: migração `20261216100000_portal_transmobile_leitura.sql` (`salvar_pessoa` aceita `leitor`). A central mostra os três níveis no painel, na lista de Pessoas, em Níveis de acesso, no perfil dos departamentos e no Histórico. Ligar o acesso sem escolher continua entrando como Editor.
 - **Teste local:** `node ferramentas/portal-local.mjs` e abrir http://localhost:4173/configuracoes/?demo. O `?demo` só funciona em localhost e usa dados fictícios.
 - **Fases seguintes:**
   - Trazer para esta central as telas que ainda ficam no CS Flow (Equipe, Configurações e Personalização) e dar módulos ao Transmobile e à Melhoria Contínua nos níveis novos.

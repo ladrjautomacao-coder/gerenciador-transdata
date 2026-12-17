@@ -13,6 +13,8 @@
 // - Desde 16/12/2026 o painel da pessoa tem o seletor "Nível" do Projetos Transdata, no mesmo padrão dos outros
 //   sistemas: Leitura (Leitor), Editor (Colaborador) ou Administrador. O que difere do departamento vira um ajuste de
 //   nível da pessoa (salvar_ajustes); voltar ao nível do departamento desfaz o ajuste.
+// - Transmobile também em três níveis (16/12/2026): Leitura (papel "leitor", novo, só consulta), Editor ("user") e
+//   Administrador ("admin"). A trava de leitura fica no banco do Transmobile (06_nivel_leitura.sql, no repositório dele).
 (function () {
   "use strict";
 
@@ -30,7 +32,8 @@
   };
   const ORDEM_CS = Object.keys(ROTULO_CS);
   const TM_MODULOS = [["projetos", "Projetos"], ["dashboard", "Dashboard"], ["implantacao", "Implantação"], ["produto", "Produto"], ["acervo", "Acervo"], ["manual", "Manual"]];
-  const ROTULO_TM = { admin: "Administrador", user: "Usuário" };
+  // Transmobile em três níveis desde 16/12/2026, no padrão dos outros sistemas: o papel "user" de lá é o Editor
+  const ROTULO_TM = { leitor: "Leitura", user: "Editor", admin: "Administrador" };
   const ROTULO_RM = { admin: "Administrador", editor: "Editor", leitor: "Leitura" };
   const CS_MODULOS = [
     ["projects", "Projetos", ["view", "create", "edit", "delete", "move_card"]], ["dashboard", "Dashboard", ["view"]], ["financeiro", "Financeiro", ["view"]],
@@ -101,7 +104,14 @@
   const emps = (p) => p.empresas || (p.empresa ? [p.empresa] : []);
   const ordemEmp = (ids) => estado.dados.empresas.map((e) => e.id).filter((id) => ids.includes(id));
   const nomesEmps = (p) => ordemEmp(emps(p)).map((id) => empresa(id).nome);
-  const NIVEL_TM = { user: 1, admin: 2 };
+  const NIVEL_TM = { leitor: 1, user: 2, admin: 3 };
+  // O nível do Transmobile de uma conta (o mais alto dos papéis de lá)
+  const nivelTm = (p) => ["admin", "user", "leitor"].find((x) => p.tm.includes(x)) || "";
+  const textoNivelTm = (n) => ({
+    leitor: "Leitura: consulta os módulos marcados, sem criar, editar nem excluir.",
+    user: "Editor: cria e edita nos módulos marcados.",
+    admin: "Administrador: tudo, inclusive aprovar, bloquear e excluir acessos do Transmobile.",
+  })[n] || "Escolha o nível.";
   const NIVEL_RM = { leitor: 1, editor: 2, admin: 3 };
   // Acesso a cada sistema: CS Flow = cadastro "ativo"; Transmobile = cadastro lá; Roadmap = livre, menos quem a central bloqueou
   const temCs = (p) => !!p.cs_cadastro && p.cs_situacao === "ativo";
@@ -173,8 +183,8 @@
   }
   function nvTm(p) {
     if (!p.tm_cadastro) return '<span class="nv nv-nao">Sem acesso</span>';
-    const nivel = p.tm.includes("admin") ? "admin" : p.tm.includes("user") ? "user" : "";
-    return (nivel ? `<span class="nv ${nivel === "admin" ? "nv-adm" : "nv-ler"}">${ROTULO_TM[nivel]}</span>` : '<span class="nv nv-nao">Sem nível</span>')
+    const nivel = nivelTm(p);
+    return (nivel ? `<span class="nv ${nivel === "admin" ? "nv-adm" : nivel === "user" ? "nv-edit" : "nv-ler"}">${ROTULO_TM[nivel]}</span>` : '<span class="nv nv-nao">Sem nível</span>')
       + `<span class="na">${p.tm_modulos.length} de ${TM_MODULOS.length} módulos</span>`;
   }
   function nvRm(p) {
@@ -285,7 +295,7 @@
     return {
       nome: nomeEhEmail(p) ? "" : p.nome, empresas: ordemEmp(emps(p)), departamentos: ordemDep(deps(p)), cargo: p.cargo || "",
       cs_acesso: temCs(p), cs: [...p.cs],
-      tm_acesso: !!p.tm_cadastro, tm: p.tm.includes("admin") ? "admin" : p.tm.includes("user") ? "user" : "", tm_modulos: [...p.tm_modulos],
+      tm_acesso: !!p.tm_cadastro, tm: nivelTm(p), tm_modulos: [...p.tm_modulos],
       rm_acesso: temRm(p), rm: p.rm || "",
       responde_a: (estado.acesso && estado.acesso.responde_a[p.id]) || "",
       // nível do Projetos Transdata escolhido para a pessoa (ajuste de nível); null = o do departamento
@@ -422,9 +432,10 @@
         </section>
         <section class="sec-d"><div class="sec-cab"><h3>${ico("satelite")}Projetos Transmobile</h3>${chave("tm", r.tm_acesso, "Projetos Transmobile")}</div>
           ${avisoAcesso(p, "tm", "Projetos Transmobile", "O nível e os módulos liberados lá são apagados.")}
-          ${r.tm_acesso ? `<div class="linha-d"><label for="d-tm">Nível</label>${seletor("d-tm", "tm", [...(r.tm ? [] : [["", "Sem nível"]]), ["user", "Usuário"], ["admin", "Administrador"]], r.tm)}</div>
+          ${r.tm_acesso ? `<div class="linha-d"><label for="d-tm">Nível</label>${seletor("d-tm", "tm", [...(r.tm ? [] : [["", "Sem nível"]]), ...Object.entries(ROTULO_TM)], r.tm)}</div>
+            <p id="d-tm-desc">${textoNivelTm(r.tm)}</p>
             <div class="marcas" role="group" aria-label="Módulos do Transmobile">${TM_MODULOS.map(([k, rot]) => `<label><input type="checkbox" data-tm-mod="${k}" ${r.tm_modulos.includes(k) ? "checked" : ""}> ${rot}</label>`).join("")}</div>`
-            : "<p>Sem acesso ao Projetos Transmobile. Ligue a chave para liberar: a pessoa entra como usuário, com os módulos que você marcar.</p>"}
+            : "<p>Sem acesso ao Projetos Transmobile. Ligue a chave para liberar: a pessoa entra como Editor, com os módulos que você marcar.</p>"}
         </section>
         <section class="sec-d"><div class="sec-cab"><h3>${ico("rota")}Melhoria Contínua <small>Roadmap</small></h3>${chave("rm", r.rm_acesso, "Melhoria Contínua")}</div>
           ${avisoAcesso(p, "rm", "Melhoria Contínua", "O acesso livre deixa de valer para esta conta.")}
@@ -571,10 +582,12 @@
             ${CS_MODULOS.map(([k, rot, acoes]) => `<tr><td>${rot}</td>${Object.keys(ACOES).map((a) => `<td class="c">${acoes.includes(a) ? (liberado(k, a) ? '<span class="sim" title="Liberado">✓</span>' : '<span class="nao" title="Bloqueado">–</span>') : ""}</td>`).join("")}</tr>`).join("")}
           </tbody></table></div></div></div>`;
     } else if (estado.aba === "tm") {
-      corpo = `<div class="detalhe-nv"><h3>Dois níveis e seis módulos</h3><p>No Transmobile o nível diz se a pessoa administra (aprova e gerencia usuários) e, à parte, quais módulos ela abre.</p>
+      const c = (n) => ps.filter((p) => p.tm_cadastro && nivelTm(p) === n).length;
+      corpo = `<div class="detalhe-nv"><h3>Três níveis e seis módulos</h3><p>No Transmobile o nível diz o quanto a pessoa faz (só consulta, cria e edita, ou administra) e, à parte, quais módulos ela abre.</p>
         <div class="rolagem"><table class="cap"><thead><tr><th>Nível</th><th>O que faz</th><th>Pessoas</th></tr></thead><tbody>
-          <tr><td><span class="nv nv-adm">Administrador</span></td><td>Tudo, inclusive aprovar, bloquear e excluir acessos do Transmobile.</td><td>${ps.filter((p) => p.tm.includes("admin")).length}</td></tr>
-          <tr><td><span class="nv nv-ler">Usuário</span></td><td>Usa os módulos liberados para ele.</td><td>${ps.filter((p) => p.tm.includes("user") && !p.tm.includes("admin")).length}</td></tr>
+          <tr><td><span class="nv nv-adm">Administrador</span></td><td>Tudo, inclusive aprovar, bloquear e excluir acessos do Transmobile.</td><td>${c("admin")}</td></tr>
+          <tr><td><span class="nv nv-edit">Editor</span></td><td>Cria e edita nos módulos liberados para ele.</td><td>${c("user")}</td></tr>
+          <tr><td><span class="nv nv-ler">Leitura</span></td><td>Consulta os módulos liberados para ele, sem criar, editar nem excluir.</td><td>${c("leitor")}</td></tr>
         </tbody></table></div><div class="tags">${TM_MODULOS.map(([, m]) => `<span class="tag">${m}</span>`).join("")}</div></div>`;
     } else if (estado.aba === "rm") {
       const c = (n) => ps.filter((p) => p.rm === n).length;
@@ -674,18 +687,20 @@
 
   // ===== Histórico =====
   const ROTULO_TM_MOD = Object.fromEntries(TM_MODULOS);
-  function textoValor(v, campo) {
+  function textoValor(v, campo, sistema) {
     if (!v) return "—";
     if (v.startsWith("{")) { try { return textoPerfil(JSON.parse(v)).join(" · "); } catch (e) { /* texto comum */ } }
     if (campo === "Módulos") return v.split(", ").map((x) => ROTULO_TM_MOD[x] || x).join(", ");
-    return v.split(", ").map((x) => ROTULO_CS[x] || ROTULO_RM[x] || ROTULO_TM[x] || x).join(", ");
+    // o mesmo papel tem nome diferente em cada sistema ("user" é Editor no Transmobile e Usuário no CS Flow)
+    const rot = sistema === "Projetos Transmobile" ? ROTULO_TM : sistema === "Melhoria Contínua" ? ROTULO_RM : ROTULO_CS;
+    return v.split(", ").map((x) => rot[x] || ROTULO_CS[x] || ROTULO_RM[x] || ROTULO_TM[x] || x).join(", ");
   }
   function vistaHistorico() {
     const h = estado.historico;
     return `<div class="cab-v"><div><h1>Histórico de alterações</h1><p>Tudo o que a central muda fica registrado: quem mudou, de quem, o quê e quando.</p></div></div>
       <section class="bloco">${h.length ? `<div class="rolagem"><table><thead><tr><th>Quando</th><th>Quem mudou</th><th>Pessoa</th><th>Onde</th><th>O que mudou</th></tr></thead>
         <tbody>${h.map((l) => `<tr><td>${dataHora(l.quando)}</td><td>${esc(l.autor || "—")}</td><td>${esc(l.pessoa || "—")}</td><td>${esc(l.sistema)}</td>
-          <td><b>${esc(l.campo)}</b>: ${esc(textoValor(l.antes, l.campo))} → ${esc(textoValor(l.depois, l.campo))}${l.motivo ? `<br><span class="na">Motivo: ${esc(l.motivo)}</span>` : ""}</td></tr>`).join("")}</tbody></table></div>`
+          <td><b>${esc(l.campo)}</b>: ${esc(textoValor(l.antes, l.campo, l.sistema))} → ${esc(textoValor(l.depois, l.campo, l.sistema))}${l.motivo ? `<br><span class="na">Motivo: ${esc(l.motivo)}</span>` : ""}</td></tr>`).join("")}</tbody></table></div>`
         : '<p class="vazio-bloco">Nenhuma alteração ainda. Cada ajuste feito na central aparece aqui.</p>'}</section>`;
   }
 
@@ -1374,6 +1389,7 @@
       if (p) { trocarBlocoNivelCs(p); document.getElementById("d-cs-nivel")?.focus(); }
     } else if (t.dataset.campo && t.tagName === "SELECT") {
       estado.rascunho[t.dataset.campo] = t.value;
+      if (t.id === "d-tm") { const el = document.getElementById("d-tm-desc"); if (el) el.textContent = textoNivelTm(t.value); }
     } else if (t.dataset.empPessoa) {
       const s = new Set(estado.rascunho.empresas);
       if (t.checked) s.add(t.dataset.empPessoa); else s.delete(t.dataset.empPessoa);
@@ -1460,7 +1476,7 @@
       P("p5", "diego@exemplo.com", "diego@exemplo.com", "e1", null, "", ["implantacao"], [], [], "editor", dias(40), { nome_definido: "diego@exemplo.com" }),
       P("p6", "Elisa Prado", "elisa@exemplo.com", "e2", null, "", [], ["user"], ["projetos", "dashboard"], null, dias(130), { cs_cadastro: false, so_transmobile: true, nome_definido: null }),
       P("p7", "Fábio Lima", "fabio@exemplo.com", "e1", "d8", "Desenvolvimento", ["desenvolvimento"], [], [], "leitor", dias(5)),
-      P("p8", "Fábio Lima", "fabio.lima@gmail.example", "e2", null, "", [], ["user"], todos, null, null, { cs_cadastro: false, so_transmobile: true, nome_definido: null, conta_principal: "p7" }),
+      P("p8", "Fábio Lima", "fabio.lima@gmail.example", "e2", null, "", [], ["leitor"], todos, null, null, { cs_cadastro: false, so_transmobile: true, nome_definido: null, conta_principal: "p7" }),
       P("p9", "Gustavo Rocha", "gustavo@exemplo.com", "e1", "d11", "", ["leitor"], [], [], "leitor", dias(200), { suspensa_em: dias(10), motivo_suspensao: "Saiu da empresa" }),
       P("p10", "Conta de teste", "teste@exemplo.com", "e3", null, "", ["admin"], [], [], null, dias(60), { sem_roadmap: true }),
     ];
