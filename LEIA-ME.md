@@ -105,7 +105,7 @@ Central de permissões de todos os sistemas.
     - `portal.pessoas.empresa_id` continua só como a primeira, para compatibilidade.
 - **Níveis novos, em vigor** (prévia e troca em 15/12/2026; proposta "Administração unificada" aprovada em 13/12). Grupo "Níveis novos" no menu da central.
   - **Regra:** nível (quanto a pessoa faz) × departamento (em quais módulos) × alcance (quais registros ela altera), mais ajustes por pessoa.
-    - 5 níveis: Leitor, Colaborador, Gestor, Administrador e Super admin. Cada nível soma ao de baixo.
+    - 4 níveis desde 17/12/2026: Leitura, Editor, Administrador e Super admin. Cada nível soma ao de baixo. (De 15 a 17/12 eram 5: Leitor, Colaborador, Gestor, Administrador e Super admin.)
     - Alcance: só os próprios, da equipe ou todos. "Da equipe" é a pessoa e quem responde a ela (campo **Responde a** no painel da pessoa, em cadeia).
     - Ajuste: dar ou tirar uma ação, ou mudar o nível ou o alcance de uma pessoa. Pede motivo e pode ter prazo ("vale até"); depois do prazo volta sozinho ao padrão. Tirar vale mais que dar.
   - **Telas:** Níveis hierárquicos (a escada e como os papéis antigos entraram nos níveis), Permissões (o que cada nível libera em cada módulo e os módulos de cada departamento) e Acesso por pessoa (ajustes). A Conferência da troca saiu do menu, mas `#conferencia` ainda abre: compara o papel antigo de cada pessoa com o nível.
@@ -114,10 +114,14 @@ Central de permissões de todos os sistemas.
     - Ver projetos depende só do módulo (Gestão de Projetos ou Visão Comercial). Alterar depende do alcance: todos, os da equipe (`portal.equipe_de`) ou os dele (gerente do projeto).
     - O papel `admin` do CS Flow acompanha o nível: Administrador (4) ou mais ganha, abaixo perde. O `super_admin` do CS Flow (Gestão Operacional e assistente de IA) é a caixa "Super admin do Projetos Transdata" no painel da pessoa; não muda o nível. Os outros papéis de lá não são mais escolhidos à mão.
     - "Aplicar o perfil do departamento" não mexe mais no Projetos Transdata: lá o nível vem dos departamentos ao salvar.
-    - **Nível no painel da pessoa** (16/12/2026, pedido do usuário: "manter o padrão" dos outros sistemas): o Projetos Transdata tem o seletor **Nível** com Leitura (Leitor), Editor (Colaborador) e Administrador. Gestor só aparece para quem já tem.
+    - **Nível no painel da pessoa** (16/12/2026, pedido do usuário: "manter o padrão" dos outros sistemas): o Projetos Transdata tem o seletor **Nível** com Leitura, Editor e Administrador.
       - O seletor mostra o nível que vale hoje e diz de onde vem: do departamento ou escolhido para a pessoa.
       - Escolher um nível diferente do departamento grava um ajuste de nível (`salvar_ajustes`, motivo "Nível escolhido na ficha da pessoa", sem prazo). Voltar ao nível do departamento desfaz o ajuste. O ajuste aparece também em Acesso por pessoa.
       - Sem nível escolhido, o nível acompanha os departamentos marcados no painel.
+    - **Quatro níveis** (17/12/2026, aprovado pelo usuário): Leitor virou **Leitura**, Colaborador virou **Editor**, e o **Gestor** (nível 3) saiu, sem ninguém nele. Aprovar solicitações da Agenda, a única ação que começava no Gestor, passou para o Administrador; na prática ninguém perdeu nem ganhou acesso (as contagens de `portal.acesso_cs` ficaram iguais).
+      - Os números guardados ficaram (1 Leitura, 2 Editor, 4 Administrador, 5 Super admin), para não mexer em `portal._acesso`, no CS Flow e na conta guardada. As checagens das tabelas e das funções de gravar só aceitam 1, 2 e 4 (ou 5 em `niveis`).
+      - A central tira de `portal.niveis` os níveis que se escolhem (`niveisEscolha` em `central.js`): seletores, colunas de Permissões (Leitura, Editor e "Tudo" do Administrador) e o clique que sobe a ação para o próximo nível. A escada mostra a posição (1 a 4), não o número guardado.
+      - Migração `supabase/migrations/20261217100000_portal_quatro_niveis.sql`, aplicada em 17/12 pelo MCP do Supabase (`portal_quatro_niveis`), com as duas mudanças no Histórico.
     - No CS Flow, o item Permissões saiu do menu (`/admin/permissoes` traz para esta central) e a tela Usuários libera autocadastro por departamento e mostra o nível de cada pessoa. Equipe, Configurações e Personalização continuam no CS Flow até esta central ter essas telas.
   - **Banco:** migração `supabase/migrations/20261215100000_portal_niveis_permissoes.sql`, aplicada em 15/12 pelo MCP do Supabase.
     - Tabelas: `niveis`, `sistemas`, `modulos`, `permissoes`, `secoes`, `departamento_sistemas` e `ajustes`, e a coluna `pessoas.responde_a`.

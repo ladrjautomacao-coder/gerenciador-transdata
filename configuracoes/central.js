@@ -5,14 +5,17 @@
 //   Transmobile (transmobile.user_roles e user_module_access) e Roadmap (roadmap.membros).
 // - Dá e tira o acesso aos três sistemas (chave "Com acesso" em cada um): cs_acesso, tm_acesso e rm "nenhum".
 // - Modo demonstração (só em localhost, com ?demo): dados fictícios, nada vai para o banco.
-// - Níveis novos (Administração unificada, em vigor desde 15/12/2026): 5 níveis × departamento × alcance, mais
+// - Níveis novos (Administração unificada, em vigor desde 15/12/2026): níveis × departamento × alcance, mais
 //   ajustes por pessoa e "Responde a". Lê por portal.carregar_acesso() e portal.comparar_cs_flow(); grava por
 //   salvar_permissoes, salvar_departamento_sistema, salvar_ajustes e definir_responde_a. O Projetos Transdata
 //   segue estas regras (portal.acesso_cs): no painel da pessoa, os papéis de lá não são mais escolhidos à mão;
 //   só o "Super admin do Projetos Transdata" (Gestão Operacional e assistente), e o papel "admin" acompanha o nível.
 // - Desde 16/12/2026 o painel da pessoa tem o seletor "Nível" do Projetos Transdata, no mesmo padrão dos outros
-//   sistemas: Leitura (Leitor), Editor (Colaborador) ou Administrador. O que difere do departamento vira um ajuste de
+//   sistemas: Leitura, Editor ou Administrador. O que difere do departamento vira um ajuste de
 //   nível da pessoa (salvar_ajustes); voltar ao nível do departamento desfaz o ajuste.
+// - Quatro níveis desde 17/12/2026 (migração portal_quatro_niveis): 1 Leitura, 2 Editor, 4 Administrador e
+//   5 Super admin. O Gestor (3) saiu sem ninguém nele, e aprovar a agenda passou para o Administrador. Os números
+//   ficaram; a central tira de portal.niveis os níveis que se escolhem (niveisEscolha).
 // - Transmobile também em três níveis (16/12/2026): Leitura (papel "leitor", novo, só consulta), Editor ("user") e
 //   Administrador ("admin"). A trava de leitura fica no banco do Transmobile (06_nivel_leitura.sql, no repositório dele).
 (function () {
@@ -561,13 +564,13 @@
     const ps = pessoas();
     let corpo = "";
     if (estado.aba === "cs" && AC()) {
-      // Desde 15/12/2026: os 5 níveis (o que cada um libera fica em Permissões)
+      // Desde 15/12/2026: os níveis do portal (o que cada um libera fica em Permissões)
       const contas = ps.filter((p) => temCs(p) || p.super_admin).map((p) => calcAcesso(p).nivel);
-      corpo = `<div class="detalhe-nv"><h3>Os 5 níveis do portal</h3><p>Desde 15/12/2026 o Projetos Transdata segue os níveis do portal: o nível vem do departamento e pode mudar por pessoa. O que cada nível libera em cada módulo fica em <a href="#permissoes">Permissões</a>; os ajustes por pessoa, em <a href="#acesso-pessoa">Acesso por pessoa</a>.</p>
+      corpo = `<div class="detalhe-nv"><h3>Os ${extenso(AC().niveis.length)} níveis do portal</h3><p>Desde 15/12/2026 o Projetos Transdata segue os níveis do portal: o nível vem do departamento e pode mudar por pessoa. O que cada nível libera em cada módulo fica em <a href="#permissoes">Permissões</a>; os ajustes por pessoa, em <a href="#acesso-pessoa">Acesso por pessoa</a>.</p>
         <div class="rolagem"><table class="cap"><thead><tr><th>Nível</th><th>O que faz</th><th>Alcance padrão</th><th>Pessoas</th></tr></thead><tbody>
           ${[...AC().niveis].sort((a, b) => b.nivel - a.nivel).map((n) => `<tr><td><span class="nv ${n.nivel >= 4 ? "nv-adm" : n.nivel === 1 ? "nv-ler" : "nv-edit"}">${esc(n.nome)}</span></td><td>${esc(n.descricao)}</td><td>${esc((ALCANCES[n.alcance_padrao] || "—").toLowerCase())}</td><td>${contas.filter((x) => x === n.nivel).length}</td></tr>`).join("")}
         </tbody></table></div>
-        <p>No painel da pessoa dá para escolher o nível dela no Projetos Transdata (Leitura = Leitor, Editor = Colaborador, ou Administrador) e marcar o Super admin do Projetos Transdata (Gestão Operacional e assistente de IA), que não muda o nível.</p></div>`;
+        <p>No painel da pessoa dá para escolher o nível dela no Projetos Transdata (${esc(listaNiveis(niveisEscolha(), "ou"))}) e marcar o Super admin do Projetos Transdata (Gestão Operacional e assistente de IA), que não muda o nível.</p></div>`;
     } else if (estado.aba === "cs") {
       const papeis = estado.dados.papeis_cs;
       const nv = papeis.some((x) => x.papel === estado.nivel) ? estado.nivel : (papeis[0] && papeis[0].papel);
@@ -610,8 +613,8 @@
   function vistaModulos() {
     const ps = pessoas();
     const mods = [
-      ["onibus", "Projetos Transdata", "Sistema · CS Flow · /transdata/", "Segue os 5 níveis do portal desde 15/12/2026: módulos pelo departamento, alcance e ajustes por pessoa.", ["Projetos", "Dashboard", "Financeiro", "Implantação", "Visão comercial", "Acervo", "Suporte", "Agenda", "Relatório de implantação", "Área do implantador", "Manual", "Administração"], `${ps.filter(temCs).length} pessoas com acesso`],
-      ["satelite", "Projetos Transmobile", "Sistema · /transmobile/", "Níveis próprios: administrador ou usuário, mais os módulos liberados.", TM_MODULOS.map(([, m]) => m), `${ps.filter((p) => p.tm_cadastro).length} pessoas com cadastro`],
+      ["onibus", "Projetos Transdata", "Sistema · CS Flow · /transdata/", "Segue os níveis do portal desde 15/12/2026: módulos pelo departamento, alcance e ajustes por pessoa.", ["Projetos", "Dashboard", "Financeiro", "Implantação", "Visão comercial", "Acervo", "Suporte", "Agenda", "Relatório de implantação", "Área do implantador", "Manual", "Administração"], `${ps.filter(temCs).length} pessoas com acesso`],
+      ["satelite", "Projetos Transmobile", "Sistema · /transmobile/", "Níveis próprios: administrador, editor e leitura, mais os módulos liberados.", TM_MODULOS.map(([, m]) => m), `${ps.filter((p) => p.tm_cadastro).length} pessoas com cadastro`],
       ["rota", "Melhoria Contínua", "Sistema · Roadmap · /roadmap/", "Níveis próprios: administrador, editor e leitura. Acesso livre.", ["Planos", "Objetivos e ações", "Lista de ações", "Acessos"], `${ps.filter((p) => p.rm).length} pessoas já entraram`],
       ["cifrao", "Gestão de Contratos", "Relatório · Looker Studio", "Sem níveis: o acesso ao relatório é controlado no Google.", ["Link externo"], "Visível para todos"],
       ["ferramenta", "Assistência Técnica", "Relatório · Looker Studio", "Sem níveis: o acesso ao relatório é controlado no Google.", ["Link externo"], "Visível para todos"],
@@ -711,6 +714,13 @@
   const ALCANCES = { proprios: "Só os próprios", equipe: "Da equipe", todos: "Todos" };
   const AC = () => estado.acesso;
   const nomeNivel = (n) => (n ? ((AC() && AC().niveis.find((x) => x.nivel === n)) || {}).nome || String(n) : "Sem acesso");
+  // Níveis que se escolhem para departamento, ajuste e permissão (o Super admin não entra). Desde 17/12/2026 são
+  // 1 Leitura, 2 Editor e 4 Administrador: o Gestor (3) saiu, e os números ficaram para não mexer no resto.
+  const niveisEscolha = () => AC().niveis.map((n) => n.nivel).filter((v) => v < 5).sort((a, b) => a - b);
+  const proxNivel = (L) => niveisEscolha().find((v) => v > L) || 4;
+  const NUMEROS = { 2: "dois", 3: "três", 4: "quatro", 5: "cinco", 6: "seis" };
+  const extenso = (n, maiusc) => { const s = NUMEROS[n] || String(n); return maiusc ? s[0].toUpperCase() + s.slice(1) : s; };
+  const listaNiveis = (ns, ult) => ns.map(nomeNivel).join(", ").replace(/, ([^,]*)$/, ` ${ult} $1`);
   const modulosCs = () => AC().modulos.filter((m) => m.sistema === SIS).sort((a, b) => a.ordem - b.ordem);
   const moduloCs = (k) => AC().modulos.find((m) => m.sistema === SIS && m.modulo === k);
   const rotAcao = (m, a) => (m.rotulos && m.rotulos[a]) || ACOES[a] || a;
@@ -759,7 +769,7 @@
     if (sup) { nivel = 5; origem = "Super admin"; }
     else if (!temCs(p)) { nivel = null; origem = "Sem acesso"; }
     const alcancePadrao = nivel ? (a.niveis.find((n) => n.nivel === nivel) || {}).alcance_padrao || null : null;
-    let alcance = alcancePadrao, alcanceOrigem = nivel ? `Padrão do ${nomeNivel(nivel)}` : null;
+    let alcance = alcancePadrao, alcanceOrigem = nivel ? `Padrão do nível ${nomeNivel(nivel)}` : null;
     const ajA = !sup && nivel ? aj.find((x) => x.tipo === "alcance") : null;
     if (ajA) { alcance = ajA.alcance; alcanceOrigem = "Ajuste"; }
     const impl = a.implantadores.includes(p.id);
@@ -831,8 +841,7 @@
   }
 
   // ----- Nível do Projetos Transdata no painel da pessoa (16/12/2026) -----
-  // O mesmo padrão dos outros sistemas: Leitura, Editor ou Administrador. Gestor só aparece para quem já tem.
-  const ROTULO_NIVEL_CS = { 1: "Leitura", 2: "Editor", 3: "Gestor", 4: "Administrador" };
+  // O mesmo padrão dos outros sistemas: Leitura, Editor ou Administrador (os nomes vêm de portal.niveis).
   // Ajuste de nível que vale hoje (o que o seletor mostra como "escolhido para esta pessoa")
   const ajusteNivelCs = (p) => (AC() ? AC().ajustes.find((x) => x.user_id === p.id && x.sistema === SIS && x.tipo === "nivel" && valeHoje(x)) : null);
   // O nível que os departamentos dão (a mesma conta de calcAcesso), com os do rascunho do painel
@@ -850,14 +859,14 @@
     const pad = nivelPelosDeps(r.departamentos);
     const atual = r.cs_nivel || pad.nivel;
     const opcoes = [...(atual ? [] : [["", "Sem nível"]]),
-      ...[1, 2, 3, 4].filter((v) => v !== 3 || atual === 3).map((v) => [String(v), ROTULO_NIVEL_CS[v]])];
+      ...niveisEscolha().map((v) => [String(v), nomeNivel(v)])];
     const nv = AC().niveis.find((x) => x.nivel === atual);
     const ajA = AC().ajustes.find((x) => x.user_id === p.id && x.sistema === SIS && x.tipo === "alcance" && valeHoje(x));
     const alcance = (ajA && ajA.alcance) || (nv && nv.alcance_padrao);
     const altera = { proprios: "Altera só o que é da própria pessoa.", equipe: "Altera o que é da pessoa e da equipe dela.", todos: "Altera tudo o que vê." };
     const lista = pad.nomes.join(", ").replace(/, ([^,]*)$/, " e $1");
     const doDep = pad.nomes.length ? `${pad.nomes.length > 1 ? "dos departamentos" : "do departamento"} ${lista}` : "";
-    const nivelDep = `${doDep ? `o nível ${doDep}` : "o padrão de quem não tem departamento"} (${ROTULO_NIVEL_CS[pad.nivel] || "sem nível"})`;
+    const nivelDep = `${doDep ? `o nível ${doDep}` : "o padrão de quem não tem departamento"} (${pad.nivel ? nomeNivel(pad.nivel) : "sem nível"})`;
     const aj = ajusteNivelCs(p);
     let origem;
     if (!r.cs_nivel) origem = doDep ? `Vem ${doDep}.` : "Padrão de quem não tem departamento.";
@@ -877,41 +886,43 @@
 
   // ----- Níveis hierárquicos -----
   const VIRA = {
-    super_admin: ["Administrador", "Do Projetos Transdata. O super admin do portal é outra coisa (nível 5)."],
+    super_admin: ["Administrador", "Do Projetos Transdata. O Super admin do portal é outra coisa (o degrau mais alto)."],
     admin: ["Administrador", "Vale revisar se todas precisam mesmo administrar o sistema."],
-    implantacao: ["Colaborador", "Os módulos de implantação vêm do departamento Implantação."],
-    projetos: ["Colaborador", "Os módulos vêm do departamento Projetos."],
-    gerente_projetos: ["Colaborador", "Gerente de Projetos passa a ser só função nos projetos (Equipe)."],
-    executivo: ["Colaborador", "Executivo de vendas passa a ser só função nos projetos."],
-    leitor: ["Leitor", "Igual a hoje."],
-    user: ["Leitor", "Papel genérico: vale definir o departamento dessas pessoas."],
-    comercial: ["Leitor", "A Visão Comercial vem do departamento Comercial."],
+    implantacao: ["Editor", "Os módulos de implantação vêm do departamento Implantação."],
+    projetos: ["Editor", "Os módulos vêm do departamento Projetos."],
+    gerente_projetos: ["Editor", "Gerente de Projetos passa a ser só função nos projetos (Equipe)."],
+    executivo: ["Editor", "Executivo de vendas passa a ser só função nos projetos."],
+    leitor: ["Leitura", "Igual a hoje."],
+    user: ["Leitura", "Papel genérico: vale definir o departamento dessas pessoas."],
+    comercial: ["Leitura", "A Visão Comercial vem do departamento Comercial."],
   };
   function vistaNiveisNovos() {
     if (!AC()) return semNiveis();
     const contas = pessoas().filter((p) => temCs(p) || p.super_admin).map((p) => ({ p, c: calcAcesso(p) }));
-    const escada = [...AC().niveis].sort((a, b) => b.nivel - a.nivel).map((n) => {
+    const niveis = [...AC().niveis].sort((a, b) => b.nivel - a.nivel);
+    const escada = niveis.map((n, i) => {
       const quem = contas.filter((x) => x.c.nivel === n.nivel).map((x) => x.p);
-      return `<li class="degrau"><span class="num">${n.nivel}</span><div><b>${esc(n.nome)}</b><span>${esc(n.descricao)}</span></div>
+      // O degrau mostra a posição na escada (1 a 4), não o número guardado (1, 2, 4, 5)
+      return `<li class="degrau"><span class="num">${niveis.length - i}</span><div><b>${esc(n.nome)}</b><span>${esc(n.descricao)}</span></div>
         <div class="degrau-info"><span>Alcance padrão: ${esc(ALCANCES[n.alcance_padrao].toLowerCase())}${n.nivel === 4 ? ", no sistema dele" : n.nivel === 1 ? ", só leitura" : ""}</span>
           <span class="quem">${quem.length ? `${quem.length === 1 ? "1 pessoa" : `${quem.length} pessoas`} no Projetos Transdata: ${esc(listaNomes(quem))}` : "Ninguém no Projetos Transdata"}</span></div></li>`;
     }).join("");
     const usados = ORDEM_CS.map((r) => [r, pessoas().filter((p) => temCs(p) && p.cs.includes(r)).length]).filter(([r, n]) => n && r !== "integration");
     const sobra = ORDEM_CS.filter((r) => r !== "integration" && !usados.some(([u]) => u === r));
-    return `<div class="cab-v"><div><h1>Níveis hierárquicos</h1><p>Cinco níveis, os mesmos em todos os sistemas. Cada nível faz tudo o que o de baixo faz e soma alguma coisa. O nível diz quanto a pessoa pode fazer; o departamento diz onde.</p></div></div>
+    return `<div class="cab-v"><div><h1>Níveis hierárquicos</h1><p>${esc(extenso(niveis.length, true))} níveis, os mesmos em todos os sistemas. Cada nível faz tudo o que o de baixo faz e soma alguma coisa. O nível diz quanto a pessoa pode fazer; o departamento diz onde.</p></div></div>
       ${avisoPrevia()}
       <section class="bloco" aria-labelledby="t-escada"><div class="bloco-cab"><div class="esp"><h2 id="t-escada">A escada</h2><p>O alcance padrão diz quais registros a pessoa altera. Dá para mudar por pessoa, em Acesso por pessoa.</p></div></div>
         <ol class="escada">${escada}</ol></section>
       <section class="bloco" aria-labelledby="t-perg"><div class="bloco-cab"><div class="esp"><h2 id="t-perg">Quatro perguntas, cada uma com a sua resposta</h2><p>Os 15 papéis antigos do Projetos Transdata misturavam tudo: Admin e Leitor eram nível, Comercial e Projetos eram departamento, Gerente de Projetos era função.</p></div></div>
         <div class="perguntas">
-          <div class="pergunta"><small>Nível</small><b>Quanto ela pode fazer?</b><span>Leitor, Colaborador, Gestor, Administrador ou Super admin. Vem do departamento e pode mudar por pessoa.</span></div>
+          <div class="pergunta"><small>Nível</small><b>Quanto ela pode fazer?</b><span>${esc(listaNiveis(niveis.map((n) => n.nivel).reverse(), "ou"))}. Vem do departamento e pode mudar por pessoa.</span></div>
           <div class="pergunta"><small>Departamento</small><b>Em que módulos ela trabalha?</b><span>Implantação abre Report IMP, Agenda e Área do Implantador. Comercial abre a Visão Comercial. Veja em <a href="#permissoes">Permissões</a>.</span></div>
           <div class="pergunta"><small>Função nos projetos</small><b>Em que listas o nome aparece?</b><span>Gerente de Projetos entra na lista do cadastro; técnico ativo na Agenda técnica abre a Área do Implantador. Uma pessoa pode ter várias.</span></div>
           <div class="pergunta"><small>Alcance</small><b>Quais registros ela altera?</b><span>Só os próprios, os da equipe ou todos. "Da equipe" usa o campo "Responde a" da ficha da pessoa.</span></div>
         </div></section>
       <section class="bloco" aria-labelledby="t-vira"><div class="bloco-cab"><div class="esp"><h2 id="t-vira">Como os papéis antigos entraram nos níveis</h2><p>Os papéis que o Projetos Transdata usava até 15/12/2026 e quantas pessoas com acesso ainda os têm guardados. Quem tinha um papel acima ou abaixo do departamento ficou com um ajuste de nível, para continuar como estava.</p></div></div>
         <div class="rolagem"><table class="cap"><thead><tr><th>Papel antigo</th><th>Pessoas</th><th>Vira</th><th>Observação</th></tr></thead><tbody>
-          ${usados.map(([r, n]) => `<tr><td>${esc(ROTULO_CS[r])}</td><td>${n}</td><td><span class="nv ${VIRA[r] && VIRA[r][0] === "Administrador" ? "nv-adm" : VIRA[r] && VIRA[r][0] === "Leitor" ? "nv-ler" : "nv-edit"}">${esc(VIRA[r] ? VIRA[r][0] : "Leitor")}</span></td><td>${esc(VIRA[r] ? VIRA[r][1] : "Vira departamento.")}</td></tr>`).join("")}
+          ${usados.map(([r, n]) => `<tr><td>${esc(ROTULO_CS[r])}</td><td>${n}</td><td><span class="nv ${VIRA[r] && VIRA[r][0] === "Administrador" ? "nv-adm" : VIRA[r] && VIRA[r][0] === "Leitura" ? "nv-ler" : "nv-edit"}">${esc(VIRA[r] ? VIRA[r][0] : "Leitura")}</span></td><td>${esc(VIRA[r] ? VIRA[r][1] : "Vira departamento.")}</td></tr>`).join("")}
           ${sobra.length ? `<tr><td>${esc(sobra.map((r) => ROTULO_CS[r]).join(", "))}</td><td>0</td><td><span class="nv nv-nao">Só departamento</span></td><td>Ninguém usa como papel hoje.</td></tr>` : ""}
           <tr><td>${esc(ROTULO_CS.integration)}</td><td>—</td><td><span class="nv nv-nao">Fora dos níveis</span></td><td>É conta técnica, não pessoa: continua como está.</td></tr>
         </tbody></table></div></section>`;
@@ -920,7 +931,7 @@
   // ----- Permissões -----
   function clicarPerm(modulo, acao, L) {
     const atual = nivelMin(modulo, acao, true);
-    const novo = atual <= L ? L + 1 : L;
+    const novo = atual <= L ? proxNivel(L) : L;
     const k = `${modulo}|${acao}`;
     if (novo === nivelMin(modulo, acao, false)) delete estado.permRascunho[k]; else estado.permRascunho[k] = novo;
   }
@@ -928,7 +939,7 @@
     if (!AC()) return semNiveis();
     const mods = modulosCs();
     const grupos = [...new Set(mods.map((m) => m.grupo))];
-    const NV = [1, 2, 3];
+    const NV = niveisEscolha().filter((v) => v < 4); // o Administrador faz tudo: fica na última coluna
     const secoes = AC().secoes.filter((s) => s.sistema === SIS && s.modulo === "projects");
     const minSecao = secoes.length ? Math.min(...secoes.map((s) => s.nivel_minimo)) : 2;
     const celula = (m, L) => `<td><div class="acs">${m.acoes.map((ac) => {
@@ -936,7 +947,7 @@
       const tem = min <= L, mudou = (salvo <= L) !== tem;
       const cls = !tem ? "ac-nao" : min === L ? "ac-novo" : "ac-herda";
       const titulo = tem
-        ? `${min === L ? `${nomeNivel(L)} ganha esta ação` : `Vem do ${nomeNivel(min)}`}. Clique para liberar só a partir de ${nomeNivel(L + 1)}.`
+        ? `${min === L ? `${nomeNivel(L)} ganha esta ação` : `Vem do nível ${nomeNivel(min)}`}. Clique para liberar só a partir de ${nomeNivel(proxNivel(L))}.`
         : `Clique para liberar a partir de ${nomeNivel(L)}.`;
       return `<button type="button" class="ac ${cls}${mudou ? " ac-pend" : ""}" data-perm="${m.modulo}|${ac}|${L}" aria-pressed="${tem}" title="${esc(titulo)}">${esc(rotAcao(m, ac))}</button>`;
     }).join("")}</div></td>`;
@@ -964,7 +975,7 @@
         <p class="rod-tab">O Administrador faz tudo no sistema dele, e o super admin faz tudo em todos: por isso não entram na escolha. A Administração deixa de ser módulo do Projetos Transdata e fica aqui.</p>
         ${pend}
       </section>
-      <section class="bloco" aria-labelledby="t-deps"><div class="bloco-cab"><div class="esp"><h2 id="t-deps">Departamentos ligam módulos</h2><p>O nível diz quanto; o departamento diz onde. "Só consulta" abre o módulo com o que o Leitor faz, qualquer que seja o nível. Com vários departamentos, a pessoa fica com o nível mais alto e a soma dos módulos.</p></div></div>
+      <section class="bloco" aria-labelledby="t-deps"><div class="bloco-cab"><div class="esp"><h2 id="t-deps">Departamentos ligam módulos</h2><p>O nível diz quanto; o departamento diz onde. "Só consulta" abre o módulo com o que o nível ${esc(nomeNivel(1))} faz, qualquer que seja o nível. Com vários departamentos, a pessoa fica com o nível mais alto e a soma dos módulos.</p></div></div>
         <div class="perfis">${depsVisiveis.map((d) => cartaoDepSis(d, dss.find((x) => x.departamento_id === d.id))).join("")}</div>
         <p class="rod-tab">Sem departamento, a pessoa fica como ${esc(nomeNivel((AC().sistemas.find((s) => s.sistema === SIS) || {}).nivel_sem_departamento))}, com ${esc(nomesModulos((AC().sistemas.find((s) => s.sistema === SIS) || {}).modulos_sem_departamento || []))}.</p>
       </section>`;
@@ -979,7 +990,7 @@
       const outras = AC().departamentos.filter((x) => !(x.departamento_id === d.id && x.sistema === SIS));
       return `<article class="perfil editando"><form class="dep-form" data-form-dep-sis="${d.id}">
         <h3>${esc(d.nome)}<small>${n} ${n === 1 ? "pessoa" : "pessoas"}</small></h3>
-        <div class="linha-d"><label for="dsn-${d.id}">Nível</label><select id="dsn-${d.id}" data-dsn>${[1, 2, 3, 4].map((v) => `<option value="${v}" ${r.nivel === v ? "selected" : ""}>${esc(nomeNivel(v))}</option>`).join("")}</select></div>
+        <div class="linha-d"><label for="dsn-${d.id}">Nível</label><select id="dsn-${d.id}" data-dsn>${niveisEscolha().map((v) => `<option value="${v}" ${r.nivel === v ? "selected" : ""}>${esc(nomeNivel(v))}</option>`).join("")}</select></div>
         <span class="rot-f">Módulos</span>
         <div class="marcas">${mods.map((m) => `<label><input type="checkbox" id="dsm-${m.modulo}" data-dsm="${m.modulo}" ${r.modulos.includes(m.modulo) ? "checked" : ""}> ${esc(m.nome)}</label>`).join("")}</div>
         <span class="rot-f">Só consulta</span>
@@ -1168,9 +1179,9 @@
     return `${cab}
       <div class="ap-campos">
         <div class="campo-f"><label for="ap-nivel">Nível no Projetos Transdata</label><select id="ap-nivel" class="${pendTipo("nivel") ? "pend" : ""}">
-          <option value="">${esc(padraoNivel)}</option>${[1, 2, 3, 4].map((v) => `<option value="${v}" ${ajN && ajN.nivel === v ? "selected" : ""}>${esc(nomeNivel(v))} (ajuste)</option>`).join("")}</select></div>
+          <option value="">${esc(padraoNivel)}</option>${niveisEscolha().map((v) => `<option value="${v}" ${ajN && ajN.nivel === v ? "selected" : ""}>${esc(nomeNivel(v))} (ajuste)</option>`).join("")}</select></div>
         <div class="campo-f"><label for="ap-alcance">Alcance</label><select id="ap-alcance" class="${pendTipo("alcance") ? "pend" : ""}" ${admin ? "disabled" : ""}>
-          <option value="">Padrão do ${esc(nomeNivel(c.nivel))}: ${esc((ALCANCES[alcPadrao] || "").toLowerCase())}</option>${Object.entries(ALCANCES).map(([v, r]) => `<option value="${v}" ${ajA && ajA.alcance === v ? "selected" : ""}>${esc(r)} (ajuste)</option>`).join("")}</select>
+          <option value="">Padrão do nível ${esc(nomeNivel(c.nivel))}: ${esc((ALCANCES[alcPadrao] || "").toLowerCase())}</option>${Object.entries(ALCANCES).map(([v, r]) => `<option value="${v}" ${ajA && ajA.alcance === v ? "selected" : ""}>${esc(r)} (ajuste)</option>`).join("")}</select>
           ${c.alcance === "equipe" && !equipe.length ? `<small class="dica-f">Ninguém responde a ${esc(primeiroNome(p))} ainda: "da equipe" vale como "só os próprios". Defina o "Responde a" na ficha de cada pessoa da equipe.</small>` : ""}</div>
       </div>
       <div class="legenda"><span class="ac ac-herda">Ver</span> padrão <span class="ac ac-dado">+ Ver</span> dado só para ${esc(primeiroNome(p))} <span class="ac ac-tirado">− Ver</span> tirado só de ${esc(primeiroNome(p))} <span class="ac ac-nao">Ver</span> não tem <span class="ac ac-herda ac-pend">Ver</span> não salvo${admin ? "" : " · Clique numa ação para dar ou tirar."}</div>
@@ -1488,7 +1499,7 @@
     const historico = [{ quando: dias(10), autor: "Você (super admin)", pessoa: "Gustavo Rocha", sistema: "Todos os sistemas", campo: "Acesso", antes: "ativo", depois: "suspenso", motivo: "Saiu da empresa" }];
     const reg = (pessoa, sistema, campo, antes, depois, motivo) => historico.unshift({ quando: new Date().toISOString(), autor: "Você (super admin)", pessoa, sistema, campo, antes, depois, motivo: motivo || null });
 
-    // Níveis novos: o mesmo que a migração 20261215100000 semeia
+    // Níveis novos: o mesmo que a migração 20261215100000 semeia, com os quatro níveis de 20261217100000
     const hojeDemo = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
     const diaDemo = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
     const M = (modulo, nome, grupo, ordem, acoes, minimos, extra) => ({ sistema: "cs_flow", modulo, nome, grupo, ordem, acoes, exige_funcao: null, rotulos: {}, minimos, ...(extra || {}) });
@@ -1497,7 +1508,7 @@
       M("projects", "Gestão de Projetos", "Projetos", 20, ["view", "create", "edit", "delete", "move_card"], [1, 2, 2, 2, 2]),
       M("visao_comercial", "Visão Comercial", "Projetos", 30, ["view"], [1]),
       M("report_imp", "Report IMP", "Implantação", 40, ["view", "create", "delete"], [1, 2, 2]),
-      M("agenda_solicitacao", "Agenda", "Implantação", 50, ["view", "create", "approve"], [1, 2, 3], { rotulos: { create: "Solicitar visita" } }),
+      M("agenda_solicitacao", "Agenda", "Implantação", 50, ["view", "create", "approve"], [1, 2, 4], { rotulos: { create: "Solicitar visita" } }),
       M("agenda_calendario", "Agenda técnica", "Implantação", 60, ["view"], [1]),
       M("agenda_tecnicos", "Cadastro de técnicos", "Implantação", 70, ["edit"], [4], { rotulos: { edit: "Cadastrar técnicos" } }),
       M("area_implantador", "Área do Implantador", "Implantação", 80, ["view"], [2], { exige_funcao: "implantador", rotulos: { view: "Ver a própria agenda" } }),
@@ -1516,10 +1527,9 @@
     const acessoDemo = {
       hoje: hojeDemo,
       niveis: [
-        { nivel: 1, nome: "Leitor", descricao: "Consulta os módulos que o departamento libera. Não cria nem edita.", alcance_padrao: "todos" },
-        { nivel: 2, nome: "Colaborador", descricao: "Cria e edita: projetos, Report IMP, solicitações de agenda, ações da Melhoria Contínua.", alcance_padrao: "proprios" },
-        { nivel: 3, nome: "Gestor", descricao: "Aprova agenda e acompanha o que a equipe dele faz.", alcance_padrao: "equipe" },
-        { nivel: 4, nome: "Administrador", descricao: "Administra um sistema: libera pessoas, muda níveis e permissões e cuida dos ajustes dele.", alcance_padrao: "todos" },
+        { nivel: 1, nome: "Leitura", descricao: "Consulta os módulos que o departamento libera. Não cria, não edita e não exclui.", alcance_padrao: "todos" },
+        { nivel: 2, nome: "Editor", descricao: "Cria e edita: projetos, Report IMP, solicitações de agenda, ações da Melhoria Contínua.", alcance_padrao: "proprios" },
+        { nivel: 4, nome: "Administrador", descricao: "Administra um sistema: libera pessoas, aprova a agenda, muda níveis e permissões e cuida dos ajustes dele.", alcance_padrao: "todos" },
         { nivel: 5, nome: "Super admin", descricao: "Tudo em todos os sistemas, inclusive a Administração inteira.", alcance_padrao: "todos" },
       ],
       sistemas: [{ sistema: "cs_flow", nome: "Projetos Transdata", ordem: 1, nivel_sem_departamento: 1, modulos_sem_departamento: PADRAO_DEP },
